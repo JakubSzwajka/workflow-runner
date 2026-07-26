@@ -7,25 +7,32 @@ this points at.
 
 | If you are... | Read |
 |---|---|
+| about to write code | [docs/mvp.md](docs/mvp.md) — the scope, the build order, and the trap |
 | new here | [VISION.md](VISION.md) — why this exists and what it refuses to be |
 | touching the format | [examples/](examples/) then [docs/format.md](docs/format.md) |
 | touching the runner, viewer, or CLI | [docs/journal.md](docs/journal.md) — the contract all three share |
 | about to make a design call | [docs/open-questions.md](docs/open-questions.md) — check *Settled* before reopening |
+| tempted to adopt something instead | [docs/prior-art.md](docs/prior-art.md) — it was probably checked |
 | looking for the shape of the code | the layout table in [README.md](README.md) |
 
 ## State of the repo
 
-Concept stage. Docs only, no code. If you are about to write code, check the build order in
-README first — the order is deliberate, and steps 1–2 are the cheap ones to get wrong.
+Concept stage. Docs only, no code. TypeScript when there is any.
+
+If you are about to write code, read [docs/mvp.md](docs/mvp.md) first — the scope is
+deliberately smaller than [docs/format.md](docs/format.md), and the build order matters.
+MVP is shell-only: no agent adapter, no API calls, tests in milliseconds.
 
 ## Layout
 
 ```
-README.md              what it is, the format at a glance, build order
-VISION.md              why it exists, principles, non-goals
+README.md              what it is, what's different, build order
+VISION.md              why it exists, the one claim, principles, non-goals
 AGENTS.md              this file
-docs/format.md         the YAML format, field by field
+docs/mvp.md            what to build first — start here
 docs/journal.md        run.jsonl event contract, run directory layout, resume semantics
+docs/format.md         the fuller YAML format, field by field
+docs/prior-art.md      Goose, LangGraph, Temporal — what was checked and what gap is left
 docs/open-questions.md what is settled (with links) and what is deliberately not
 examples/              workflow definitions; the format's real spec until docs/format.md catches up
 ```

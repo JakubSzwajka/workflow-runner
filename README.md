@@ -3,6 +3,7 @@
 Define a thread of work as YAML. Run it. Watch it.
 
 Status: **concept**. No code yet — the docs are ahead of the implementation on purpose.
+TypeScript when it exists. Start at [docs/mvp.md](docs/mvp.md).
 
 ---
 
@@ -103,17 +104,34 @@ Nothing here yet. This is the shape being built toward.
 
 ---
 
+## What's actually different about it
+
+**Control flow lives outside the agent.** Everywhere else, the workflow sits *inside* the
+model's context — the plan is in the prompt, and a gate is an instruction asking the agent to
+stop and wait. That holds until the instruction drifts out of attention, or the agent decides
+it knows better, or the process dies.
+
+Here a step is a headless one-shot invocation. When a gate is reached there is no agent
+running: the process writes `awaiting` to the journal and exits. Stopping isn't a behaviour
+the model complies with — it's the absence of a running process.
+
+Which makes it agent-agnostic almost for free (`claude -p`, `codex exec`, `npm test` — same
+shape, ~20 lines per adapter), and means the context wall rarely gets reached at all, since
+every step starts fresh. See [docs/prior-art.md](docs/prior-art.md) for what else was checked.
+
 ## Build order
 
-Deliberately slow. Steps 1–2 are where the design either holds or doesn't, and they cost
-almost nothing to throw away.
+Deliberately slow, and shell-only until the mechanics hold. Details in
+[docs/mvp.md](docs/mvp.md).
 
-1. **Schema + validator.** No execution. `wf validate workflow.yaml` prints the resolved step graph.
-2. **Runner with a shell adapter only.** Steps run `echo`. Proves the graph, gates, and journal
-   with zero AI in the loop.
-3. **Agent adapter.** Now it's real.
-4. **`wf watch`** — the dumbest possible journal tail.
-5. **The nice viewer.** Only now.
+1. **`wf validate`** — parse, resolve step ids, reject broken jumps. No execution.
+2. **`wf run` + journal** — sequential shell steps, append events, exit on a human gate.
+3. **`wf resume`** — replay the journal, skip finished steps, continue.
+4. **`wf report`** — HTML from a journal file, runner nowhere in the process.
+5. **Second adapter (`claude -p`)** — only now, when there's something to plug into.
+
+Steps 1–3 are where the design either holds or doesn't, and they cost almost nothing to throw
+away. Everything through step 4 runs `npm test` and `echo` — no API calls, millisecond tests.
 
 ---
 
@@ -131,9 +149,15 @@ almost nothing to throw away.
 
 ## Docs
 
+- [docs/mvp.md](docs/mvp.md) — **what to build first**, and what it deliberately cuts
 - [VISION.md](VISION.md) — why this exists, what it refuses to be
-- [docs/format.md](docs/format.md) — the four nouns, field by field
 - [docs/journal.md](docs/journal.md) — the event contract everything else builds against
+- [docs/format.md](docs/format.md) — the full format, field by field
+- [docs/prior-art.md](docs/prior-art.md) — what already exists, and the gap that's left
 - [docs/open-questions.md](docs/open-questions.md) — what is settled, and what is deliberately not
 - [examples/](examples/) — workflow definitions to steal from
 - [AGENTS.md](AGENTS.md) — routing map for agents working in this repo
+
+> Note: `format.md` and `examples/` describe the fuller format with separate `gates:`.
+> MVP collapses gates into steps — see [docs/mvp.md](docs/mvp.md). The two reconverge once
+> there's a runner to reconverge against.

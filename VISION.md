@@ -40,6 +40,31 @@ that a gate never fires, or that a step always fails on the first try, or that t
 round found nothing useful the last six times. None of that is possible when the workflow
 lives in your head.
 
+## The one claim
+
+**Control flow lives outside the agent.**
+
+Every other tool in this space puts the workflow *inside* the model's context — the plan is in
+the prompt, and a gate is an instruction asking the agent to stop and wait. That works, right
+up until the instruction drifts out of attention, or the agent decides it knows better, or the
+process dies.
+
+Here, a step is a headless one-shot invocation that runs and exits. `claude -p`, `codex exec`,
+`npm test` — same shape, and the runner does not care which. When a gate is reached there is
+no agent running at all: the process writes `awaiting` to the journal and exits. Stopping is
+not a behaviour the model has to comply with. It is the absence of a running process.
+
+Two things fall out of that, both of which the design was otherwise going to have to work for:
+
+- **Agent-agnostic for free.** An adapter is roughly twenty lines. The only real requirement
+  is that an agent supports headless one-shot invocation — anything interactive-only cannot be
+  a step, and that is the actual compatibility boundary.
+- **The context wall stops being a problem.** Each step starts fresh; continuity lives in the
+  journal and in files on disk, not in a conversation that grows until it dies.
+
+See [docs/prior-art.md](docs/prior-art.md) for what was checked and what is genuinely missing
+from it.
+
 ---
 
 ## Principles
@@ -59,9 +84,9 @@ append-only file.
 naturally: many readers, one conclusion. Building does not. Parallel builders produce work
 that no gate ever saw.
 
-**A run must survive the context wall.** Long threads always lose their context eventually.
-Treating that as an expected event — with a handoff artifact written *before* the wall, not
-reconstructed after it — turns data loss into a clean baton pass.
+**A run must survive the context wall.** Long threads always lose their context eventually —
+unless no thread is long. One-shot steps mean the wall is rarely reached at all; `handoff.md`
+is the fallback for a single step that is genuinely too big, not the primary answer.
 
 **Descriptive before enforcing.** A workflow file that documents how work actually flows is
 already useful. Making it *bite* — blocking commits, failing runs — is a later, separate
@@ -75,8 +100,10 @@ decision.
   a human's schedule and expects to stop and wait for them.
 - **Not an orchestration framework.** No DAG solver, no distributed scheduling, no cluster.
   A thread of work, mostly in order, with a few places that fan out.
-- **Not agent-specific.** A step invokes *something*. That something is an adapter concern —
-  `claude -p`, `codex`, or `bash`. The format should never learn the name of a model.
+- **Not agent-specific.** A step invokes *something*, headlessly, once. That something is an
+  adapter concern — `claude -p`, `codex exec`, or `bash`. The format should never learn the
+  name of a model. The corollary: an agent that only works as an interactive session cannot
+  be a step.
 - **Not a prompt library.** Steps say what to do and what counts as done. They are not a place
   to hide prompt engineering.
 - **Not a replacement for judgment.** The workflow encodes the *shape* of good work. It does
