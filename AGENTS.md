@@ -9,7 +9,8 @@ this points at.
 |---|---|
 | new here | [VISION.md](VISION.md) — why this exists and what it refuses to be |
 | touching the format | [examples/](examples/) then [docs/format.md](docs/format.md) |
-| about to make a design call | [docs/open-questions.md](docs/open-questions.md) — it may already be open |
+| touching the runner, viewer, or CLI | [docs/journal.md](docs/journal.md) — the contract all three share |
+| about to make a design call | [docs/open-questions.md](docs/open-questions.md) — check *Settled* before reopening |
 | looking for the shape of the code | the layout table in [README.md](README.md) |
 
 ## State of the repo
@@ -24,7 +25,8 @@ README.md              what it is, the format at a glance, build order
 VISION.md              why it exists, principles, non-goals
 AGENTS.md              this file
 docs/format.md         the YAML format, field by field
-docs/open-questions.md deliberately undecided — add to it rather than guessing
+docs/journal.md        run.jsonl event contract, run directory layout, resume semantics
+docs/open-questions.md what is settled (with links) and what is deliberately not
 examples/              workflow definitions; the format's real spec until docs/format.md catches up
 ```
 

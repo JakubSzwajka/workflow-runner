@@ -1,32 +1,23 @@
 # The format
 
-Four nouns: **steps**, **gates**, **paths**, **handoff**. Everything else is a field on one of
-those.
+Four nouns: **steps**, **gates**, **paths** — and `handoff` once agents are involved.
 
-The format is deliberately small. A new top-level key needs a reason in
-[open-questions.md](open-questions.md) first.
+This document describes **v0: the smallest format that can actually run.** Fields are added
+when a real workflow needs them, not before. Everything postponed is listed at the bottom,
+and all of it is additive — adding it later breaks nothing written today.
 
-> The fields below are descriptive, not yet validated by anything. `examples/` is the spec.
+> `examples/` is the spec. If a change isn't reflected there, it didn't happen.
+
+A workflow is a file. Run it by path: `wf run ./feature.yaml`. Where files should conventionally
+live is [postponed](open-questions.md).
+
+What a run produces is described in [journal.md](journal.md).
 
 ---
 
 ## `name`
 
-What the workflow is called. Used for run directories and in the viewer.
-
----
-
-## `on`
-
-How a run picks a path. Maps a trigger to a path name.
-
-```yaml
-on:
-  ticket: full
-  bug:    fix
-```
-
-Optional. Without it, a run names its path explicitly.
+What the workflow is called. Used for run directory names.
 
 ---
 
@@ -41,22 +32,18 @@ steps:
     produce: [spec, tasks]                        # what must exist afterward
     done_when: every task names its target files  # how to know it is finished
     gate: critique                                # what must pass before moving on
-    repeat_with: check                            # loop with another step
-    skip_when: the change is a one-liner          # when this step is noise
 ```
 
 | Field | Meaning |
 |---|---|
 | `do` | what the step is for. Prose, aimed at whoever executes it |
-| `produce` | the artifacts. A step that produces nothing probably is not a step |
+| `produce` | the artifacts. A step that produces nothing probably isn't a step |
 | `done_when` | the exit condition, in terms a reviewer could check |
 | `gate` | a gate that must pass before the thread continues |
-| `repeat_with` | pair with another step and loop — `build ⟳ check` |
-| `skip_when` | conditions under which this step is skipped entirely |
 
-Extra fields are allowed and passed through to the step. `incident.yaml` uses
-`first_look_at:` and `sections:`; `research.yaml` uses `lenses:`. If one keeps showing up
-across workflows, promote it.
+Unknown fields are allowed and passed through to the step. That's the pressure valve: if a
+workflow needs something the format doesn't have, it writes it anyway, and if the same field
+shows up across several workflows it gets promoted.
 
 ---
 
@@ -65,30 +52,31 @@ across workflows, promote it.
 Gates are the only things that can stop a thread. Steps do work; gates decide whether the work
 continues. Keeping those separate is what keeps the format small.
 
+Two kinds, told apart by which field is present:
+
 ```yaml
 gates:
-  critique:
-    ask: another pass to find what is wrong with the plan
-    pass_when: no blocking problems left
-    on_fail: back to plan
-    rounds: up to 3
-    blocking: true
+  tests_pass:
+    run: npm test                    # a command. exit 0 passes.
+    on_fail: back to build
+
+  human_approval:
+    ask: does this look right        # no command → the run pauses for a human
+    on_fail: back to build
 ```
 
 | Field | Meaning |
 |---|---|
+| `run` | shell command whose exit code decides |
 | `ask` | the judgment being made, phrased as a question |
-| `pass_when` | the condition for continuing |
 | `on_fail` | where the thread goes instead |
-| `rounds` | how many attempts before escalating |
-| `blocking` | the run pauses and waits for a human |
 
-**A blocking gate is a pause, not a prompt.** The runner writes `awaiting: <gate>` to the
-journal and exits cleanly. `resume` picks it up later. Otherwise a run dies every time the
-laptop closes.
+**A human gate is a pause, not a prompt.** The runner writes `awaiting: <gate>` to the journal
+and exits cleanly. `wf resume` picks it up later. Otherwise a run dies every time the laptop
+closes — and surviving that is half the point.
 
-Who answers a gate — an agent, a human, a shell exit code — is
-[open](open-questions.md#5-gate-authorship).
+Agent-answered gates come with the agent adapter. They'll be `ask:` plus something naming the
+agent; the two-kind rule above stays true.
 
 ---
 
@@ -98,27 +86,12 @@ Named subsets of steps, in order.
 
 ```yaml
 paths:
-  full:  [orient, decide, plan, build, check, present, record]
-  quick: [orient, build, check, present, record]
+  default: [explore, plan, build, check]
+  quick:   [explore, build, check]
 ```
 
-Paths are how one workflow serves several sizes of work without growing a second workflow.
-
----
-
-## `parallel`
-
-Which steps may fan out, and which must not.
-
-```yaml
-parallel:
-  allowed: [orient, critique, check]
-  never:   [build]
-```
-
-The rule behind it: **fan out where many workers converge on one conclusion — reading,
-critique, verification. Never on the step that produces the thing being reviewed.** Parallel
-building produces work that no gate ever saw.
+One path runs per invocation: `wf run ./feature.yaml --path quick`. Paths are how one workflow
+serves several sizes of work without becoming two workflows.
 
 ---
 
@@ -133,5 +106,23 @@ handoff:
   contract: a fresh thread continues from this file alone
 ```
 
-Long threads always run out of room eventually. Writing the handoff *before* the wall — rather
-than reconstructing it after — turns data loss into a baton pass.
+Inert until the agent adapter exists — a shell step has no context to lose. Documented now
+because it's a reason the tool exists, not an afterthought.
+
+---
+
+## Postponed
+
+Not in v0. Each is additive, so adding it later breaks nothing.
+
+| Field | Waiting on |
+|---|---|
+| `on:` (trigger → path) | more than one caller. `--path` covers it |
+| `skip_when:` | a step that's actually noise often enough to matter |
+| `repeat_with:` / `max:` | a real loop. Until one runs, the ceiling is a guess |
+| `retries:` | a step that actually flakes |
+| `by:` on gates | the agent adapter. Two kinds infer fine; three won't |
+| `rounds:` on gates | a gate that needs more than one attempt |
+| `parallel:` | anything running in parallel, which is build-order step 3+ |
+
+The rule: **a field earns its place by being needed, not by being anticipated.**

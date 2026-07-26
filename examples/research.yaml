@@ -1,9 +1,9 @@
 # Answering a question, not shipping a change.
 #
 # Two things separate this from feature.yaml:
-#   - it fans out hard. Many readers, one conclusion. Nothing is being built,
-#     so nothing can skip a gate by running wide.
-#   - it produces a document and stops. No commit, no merge.
+#   - the human gate is at the FRONT. A badly framed question wastes all the
+#     work downstream, so the checkpoint buys the most there.
+#   - it produces a document and stops. No commit, no merge, nothing to deploy.
 
 name: research
 
@@ -12,7 +12,7 @@ steps:
     do: turn the question into something answerable
     produce: the question, sharpened
     done_when: you can say what evidence would settle it
-    gate: human_approval
+    gate: worth_asking
 
   gather:
     do: collect evidence from primary sources
@@ -22,10 +22,10 @@ steps:
   probe:
     do: attack the emerging answer from a different angle
     produce: findings
-    lenses: [what contradicts this, what is missing, who disagrees]
+    done_when: you have looked for what contradicts it, not only what supports it
 
   synthesize:
-    do: write the answer, with its uncertainty intact
+    do: write the answer with its uncertainty intact
     produce: document
     done_when: it says what is known, what is suspected, and what is not known
     gate: sources_cited
@@ -33,20 +33,15 @@ steps:
   present:
     do: hand it over in a form worth reading
     produce: summary
-    gate: human_approval
 
 gates:
-  sources_cited:
-    pass_when: every claim points at a source
-    on_fail: back to gather
+  worth_asking:
+    ask: is this the question actually worth answering
 
-  human_approval:
-    blocking: true
+  sources_cited:
+    ask: does every claim point at something real, or does some of it rest on vibes
+    on_fail: back to gather
 
 paths:
   default: [frame, gather, probe, synthesize, present]
   quick:   [frame, gather, synthesize, present]
-
-parallel:
-  allowed: [gather, probe]
-  never:   [synthesize]     # one voice writes the conclusion

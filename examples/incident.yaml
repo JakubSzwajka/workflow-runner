@@ -1,11 +1,12 @@
 # Something is broken right now.
 #
-# The interesting part is what is MISSING: no decide step. Stopping the bleed
-# outranks the checkpoint. The human gate moves to the end, after the fix is in.
+# The interesting part is what is MISSING: no decide step, and the human gate
+# sits at the END. During an outage, stopping the bleed outranks the checkpoint.
 #
-# The other interesting part: record produces its artifact incrementally, not at
-# the end. Incident threads are the ones most likely to be interrupted, and a
-# post-mortem reconstructed from memory is worth much less than one written live.
+# The other interesting part: write_up produces its artifact while the thread is
+# still running, not after. Incident threads are the ones most likely to be
+# interrupted, and a post-mortem reconstructed from memory is worth much less
+# than one written live.
 
 name: incident
 
@@ -13,29 +14,25 @@ steps:
   assess:
     do: establish blast radius and when it started
     produce: timeline
-    first_look_at: [logs, recent deploys, health checks]
     done_when: you can say what is broken and since when
 
   diagnose:
     do: find the cause, not a plausible story about the cause
     produce: root cause
-    done_when: the cause explains every symptom in the timeline
     gate: explains_everything
 
   fix:
     do: stop the bleeding
-    produce: [change, evidence it recovered]
-    repeat_with: verify
+    produce: change
 
   verify:
     do: confirm recovery from outside the system
     produce: evidence
+    gate: recovered
 
   write_up:
     do: record what happened while it is still fresh
     produce: post-mortem
-    sections: [timeline, root cause, blast radius, fix, prevention]
-    incremental: true
 
   follow_up:
     do: turn each prevention item into a real ticket
@@ -45,20 +42,14 @@ steps:
 gates:
   explains_everything:
     ask: does this cause account for every symptom, or only the loudest one
-    pass_when: no unexplained symptom remains
     on_fail: back to diagnose
 
+  recovered:
+    run: ./scripts/healthcheck.sh
+    on_fail: back to fix
+
   human_approval:
-    blocking: true
+    ask: are these the right follow-ups to file
 
 paths:
   default: [assess, diagnose, fix, verify, write_up, follow_up]
-
-parallel:
-  allowed: [assess, diagnose]
-  never:   [fix]
-
-handoff:
-  when: context runs low
-  produce: handoff.md
-  contract: a fresh thread continues from this file alone

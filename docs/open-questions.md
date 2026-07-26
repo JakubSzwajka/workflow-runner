@@ -2,99 +2,66 @@
 
 Deliberately undecided. Add to this rather than resolving something silently in a commit.
 
----
-
-## 1. The journal event shape
-
-`run.jsonl` is the contract every other piece is built against — the runner writes it, the
-viewer reads it, `resume` replays it. Worth pinning down before any code exists.
-
-Needs to answer, at minimum:
-
-- what happened (step started / finished / failed / gate hit / awaiting human)
-- which run, which step, which attempt
-- where the artifacts landed
-- enough to reconstruct state after a crash without re-running anything
-
-**Undecided:** whether events are flat and self-describing (easier to tail with `jq`) or
-typed and nested (easier to evolve). Leaning flat.
+**The test for postponing:** a decision is safe to defer if resolving it later is *additive*
+rather than breaking. Everything below passes that test — except one, noted as such.
 
 ---
 
-## 2. Where a workflow file lives
+## Postponed until something needs them
 
-Options:
+These were designed, then cut back out of v0. The designs are in git history if they turn out
+to be right; the point of cutting was that none of them are needed to run anything yet.
 
-- **`workflow.yaml` at the project root** — obvious, discoverable, one per repo
-- **`.workflows/*.yaml`** — several per repo, chosen by name at run time
-- **a global library** — shared workflows, referenced by name from any project
-
-Probably starts as the first and grows into the second. The third raises a versioning problem
-that is not worth having yet.
-
----
-
-## 3. Descriptive or enforcing
-
-As written, the format documents how work flows. Making it *bite* is a separate decision:
-
-- **descriptive** — a runner executes it, but nothing outside the runner cares
-- **enforcing** — hooks block a commit that skipped a gate
-
-VISION picks descriptive first. The question is whether enforcing is ever worth it, or whether
-it just makes people route around the tool.
+| Question | Why it can wait |
+|---|---|
+| `on:` — trigger → path routing | `--path` covers one caller. Additive |
+| `skip_when:` on steps | needs a step that's actually noise often enough to matter |
+| `repeat_with:` / `max:` — loops | until a real loop runs, the ceiling is a guess |
+| `retries:` on steps | needs a step that actually flakes |
+| `by:` on gates | two gate kinds infer fine from `run:` vs `ask:`. A third (agent) needs the field |
+| `rounds:` on gates | needs a gate that wants more than one attempt |
+| `parallel:` | nothing runs in parallel until build-order step 3+ |
+| Where workflow files conventionally live | `wf run ./path.yaml` needs no convention |
+| Enforcement (hooks that block a commit) | needs evidence the tool is worth routing around |
+| Cross-project workflow sharing | not until the format has stopped moving |
+| What the second viewer is for | build-order step 5. Guessing about a journal nobody has used |
 
 ---
 
-## 4. What a step actually receives
+## Genuinely open
 
-A step spawns an agent. What does that agent know?
+### A. Cache invalidation on definition change
 
-- only its own `do` / `produce` / `done_when`?
-- plus the outputs of prior steps?
-- plus the whole run journal?
+`wf resume` replays the journal and treats every finished step as cached. Edit **step 2's
+definition** and resume, and step 2 stays cached with output from the old definition. The run
+is now lying.
 
-Too little and steps repeat work. Too much and the context wall arrives faster — which is the
-exact problem this is meant to survive. Likely: prior step outputs by reference (paths), not
-inlined content.
+Options: hash the step definition into `step.finished` and invalidate downstream on change;
+or `wf resume --from <step>`; or nothing, with `wf run` from scratch as the escape hatch.
 
----
+Leaning toward hashing, but it needs a rule for what counts as a meaningful change — does
+fixing a typo in `do:` really invalidate the run? Not worth solving before the runner exists.
 
-## 5. Gate authorship
+### B. Step errors
 
-`gates.critique.ask` describes a judgment call. Who makes it?
+An error is not a gate failing. A gate failing is an outcome the workflow anticipated;
+a crash or timeout isn't.
 
-- another agent, with a pass/fail contract
-- a human
-- a shell command's exit code
-
-All three are plausible, which suggests gates need a `by:` field. Not adding it until an
-example genuinely needs all three.
-
----
-
-## 6. Loops and repetition
-
-`build: repeat_with: check` says "build then verify, over and over." Undecided:
-
-- what ends the loop — a count, a condition, an agent's judgment, a human?
-- is each iteration a separate journal entry and directory? (probably yes)
-- can a loop's iterations run in parallel? (probably never — it is `build`)
+v0 does the simplest thing: write `step.failed`, then `run.paused` with `awaiting: error`, and
+exit. Same pause mechanism as a human gate, nothing lost, `wf resume` picks it up. Whether
+that wants a retry budget or a named recovery step is a question for after something has
+actually failed in anger.
 
 ---
 
-## 7. Failure
+## Settled
 
-Nothing in the format says what happens when a step *errors* as opposed to a gate *failing*.
-Those are different: a gate failing is a normal outcome the workflow anticipated; a step
-erroring is not.
+| Question | Decision | Where |
+|---|---|---|
+| Journal event shape | Flat, self-describing. One JSON object per line | [journal.md](journal.md#shape-flat-and-self-describing) |
+| What a step receives | Own fields + **paths** to prior outputs, not their contents | [journal.md](journal.md#what-a-step-receives) |
+| Descriptive or enforcing | Descriptive — enforcement postponed above | [VISION.md](../VISION.md) |
 
-Options: retry with a budget, halt and await human, or route to a named recovery step.
-
----
-
-## 8. The viewer, eventually
-
-TUI first because tailing a journal is trivial. The open question is what the *second* viewer
-is for — watching a live run, or reading a finished one? Those want different layouts, and
-pretending one view serves both is how it ends up serving neither.
+**The one that isn't additive** is the journal shape: switching flat → nested later would break
+every reader. It's settled early on purpose, and flat is also the least clever option, so the
+early commitment costs little. It hardens for real the moment a viewer exists.

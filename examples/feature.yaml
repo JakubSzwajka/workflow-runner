@@ -1,15 +1,11 @@
-# The full loop: a piece of work that starts from a ticket and ends merged.
+# The full loop: work that starts from a ticket and ends merged.
 #
-#   you → orient → decide → plan → [build ⟳ check] → present → record → you
+#   you → orient → decide → plan → build → check → present → record → you
 #
-# Note where the thread is allowed to widen (explore, critique, check) and where it
-# is not (build). Parallel building produces work no gate ever saw.
+# The thread is serialized around the human gate at `present`. That is not a
+# bottleneck to route around — it is the reason the workflow is trustworthy.
 
 name: feature
-
-on:
-  ticket: full
-  small:  quick
 
 steps:
   orient:
@@ -21,7 +17,6 @@ steps:
     do: surface only the choices that change the outcome
     produce: a decision
     done_when: human answered, or the assumption is written down
-    skip_when: the choice is conventional
 
   plan:
     do: write the spec and the task breakdown
@@ -31,12 +26,11 @@ steps:
   build:
     do: implement one task at a time, tests alongside
     produce: [code, tests]
-    repeat_with: check
 
   check:
     do: prove it works in the real thing, not just in tests
     produce: evidence
-    gate: evidence_exists
+    gate: tests_pass
 
   present:
     do: show the result in a form worth reviewing
@@ -50,25 +44,19 @@ steps:
 gates:
   critique:
     ask: another pass to find what is wrong with the plan
-    pass_when: no blocking problems left
     on_fail: back to plan
-    rounds: up to 3
 
-  evidence_exists:
-    pass_when: before/after or passing tests attached
+  tests_pass:
+    run: npm test
     on_fail: back to build
 
   human_approval:
-    blocking: true
-    on_reject: back to build
+    ask: is this what you wanted
+    on_fail: back to build
 
 paths:
   full:  [orient, decide, plan, build, check, present, record]
   quick: [orient, build, check, present, record]
-
-parallel:
-  allowed: [orient, critique, check]
-  never:   [build]
 
 handoff:
   when: context runs low

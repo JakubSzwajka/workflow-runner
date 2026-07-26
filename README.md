@@ -18,6 +18,20 @@ One decision holds the whole design up: **the runner never draws, the viewer nev
 They meet at an append-only event log. That makes "watch it live" and "post-mortem a run"
 the same feature, and lets either side be rewritten without touching the other.
 
+An event is one line appended every time something happens. The runner keeps no state that
+isn't written down first, so the file *is* the run:
+
+```jsonl
+{"ts":"14:32:01","seq":2,"type":"step.started","step":"orient","attempt":1}
+{"ts":"14:35:40","seq":3,"type":"step.finished","step":"orient","produced":["steps/orient/1/notes.md"],"ms":219000}
+{"ts":"14:48:14","seq":7,"type":"gate.checked","gate":"critique","by":"agent","result":"fail","reason":"3 blocking problems"}
+{"ts":"15:40:10","seq":11,"type":"run.paused","awaiting":"human_approval"}
+```
+
+That one file gives you the viewer (tail it), `status` (read the last line), `resume` (replay
+it), and "why did this take four days?" (read the timestamps) — for free.
+Full contract in [docs/journal.md](docs/journal.md).
+
 ---
 
 ## The format
@@ -31,10 +45,6 @@ Four nouns. That's the whole language.
 
 ```yaml
 name: my-workflow
-
-on:
-  ticket: plan-and-build
-  bug:    fix
 
 steps:
   explore:
@@ -50,32 +60,31 @@ steps:
   build:
     do: implement one task at a time
     produce: [code, tests]
-    repeat_with: check
 
   check:
     do: prove it works for real
     produce: evidence
-    gate: evidence_exists
+    gate: tests_pass
 
 gates:
   critique:
-    ask: another pass to find what's wrong with the plan
-    pass_when: no blocking problems left
+    ask: another pass to find what's wrong with the plan   # no command → pauses for a human
     on_fail: back to plan
 
-  evidence_exists:
-    pass_when: before/after or passing tests attached
+  tests_pass:
+    run: npm test                                          # exit 0 passes
+    on_fail: back to build
 
 paths:
-  plan-and-build: [explore, plan, build, check]
-  fix:            [explore, build, check]
-
-parallel:
-  allowed: [explore, critique, check]
-  never:   [build]        # parallel building skips the gates
+  default: [explore, plan, build, check]
+  quick:   [explore, build, check]
 ```
 
-Full examples in [`examples/`](examples/).
+That's the whole v0 format — four keys, seven fields. Fields get added when a workflow
+actually needs one, not in anticipation; the waiting list is in
+[docs/open-questions.md](docs/open-questions.md), and all of it is additive.
+
+Full examples in [`examples/`](examples/), field reference in [`docs/format.md`](docs/format.md).
 
 ---
 
@@ -123,6 +132,8 @@ almost nothing to throw away.
 ## Docs
 
 - [VISION.md](VISION.md) — why this exists, what it refuses to be
-- [AGENTS.md](AGENTS.md) — routing map for agents working in this repo
-- [docs/open-questions.md](docs/open-questions.md) — what is deliberately undecided
+- [docs/format.md](docs/format.md) — the four nouns, field by field
+- [docs/journal.md](docs/journal.md) — the event contract everything else builds against
+- [docs/open-questions.md](docs/open-questions.md) — what is settled, and what is deliberately not
 - [examples/](examples/) — workflow definitions to steal from
+- [AGENTS.md](AGENTS.md) — routing map for agents working in this repo
