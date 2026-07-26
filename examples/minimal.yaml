@@ -1,0 +1,27 @@
+# The smallest thing that is still a workflow.
+# Three steps, one gate, one path.
+
+name: minimal
+
+steps:
+  explore:
+    do: understand the current state
+    produce: notes
+    done_when: you can state the problem with file references
+
+  build:
+    do: make the change
+    produce: [code, tests]
+
+  check:
+    do: prove it works
+    produce: evidence
+    gate: evidence_exists
+
+gates:
+  evidence_exists:
+    pass_when: passing tests or before/after attached
+    on_fail: back to build
+
+paths:
+  default: [explore, build, check]

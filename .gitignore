@@ -1,0 +1,12 @@
+node_modules/
+dist/
+build/
+*.log
+
+# Run output — journals and step directories are local by default
+runs/
+
+# Agent working artifacts
+scratchpad/
+.tmp-*
+.DS_Store

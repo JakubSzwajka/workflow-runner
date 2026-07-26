@@ -1,0 +1,52 @@
+# Answering a question, not shipping a change.
+#
+# Two things separate this from feature.yaml:
+#   - it fans out hard. Many readers, one conclusion. Nothing is being built,
+#     so nothing can skip a gate by running wide.
+#   - it produces a document and stops. No commit, no merge.
+
+name: research
+
+steps:
+  frame:
+    do: turn the question into something answerable
+    produce: the question, sharpened
+    done_when: you can say what evidence would settle it
+    gate: human_approval
+
+  gather:
+    do: collect evidence from primary sources
+    produce: sources
+    done_when: every claim traces to something real
+
+  probe:
+    do: attack the emerging answer from a different angle
+    produce: findings
+    lenses: [what contradicts this, what is missing, who disagrees]
+
+  synthesize:
+    do: write the answer, with its uncertainty intact
+    produce: document
+    done_when: it says what is known, what is suspected, and what is not known
+    gate: sources_cited
+
+  present:
+    do: hand it over in a form worth reading
+    produce: summary
+    gate: human_approval
+
+gates:
+  sources_cited:
+    pass_when: every claim points at a source
+    on_fail: back to gather
+
+  human_approval:
+    blocking: true
+
+paths:
+  default: [frame, gather, probe, synthesize, present]
+  quick:   [frame, gather, synthesize, present]
+
+parallel:
+  allowed: [gather, probe]
+  never:   [synthesize]     # one voice writes the conclusion
