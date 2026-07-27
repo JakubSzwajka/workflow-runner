@@ -380,4 +380,13 @@ function main(argv: string[]): void {
   }
 }
 
+// `wf run … | grep -q x` closes the pipe the moment it matches, and the next
+// line of progress then kills the process with an EPIPE stack trace. Piping
+// into `head` or `grep` is a normal thing to do — and the repo's own `check`
+// workflow does it — so a closed pipe means stop, not crash.
+process.stdout.on("error", (err: NodeJS.ErrnoException) => {
+  if (err.code === "EPIPE") process.exit(0);
+  throw err;
+});
+
 main(process.argv.slice(2));
