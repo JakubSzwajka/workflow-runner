@@ -390,6 +390,9 @@ export function answer(ctx: RunContext, result: "pass" | "fail", reason?: string
   }
 
   const step = ctx.workflow.steps[indexOf(ctx.workflow, state.awaiting)];
+  // Record where a rejection sends the thread. The runner knows; without this
+  // the journal only implies it, and a reader has to infer the loop.
+  const jump = result === "fail" ? step?.on_fail : undefined;
   appendEvent(file, {
     seq: state.seq + 1,
     run: ctx.runId,
@@ -397,6 +400,7 @@ export function answer(ctx: RunContext, result: "pass" | "fail", reason?: string
     step: state.awaiting,
     result,
     ...(reason ? { reason } : {}),
+    ...(jump ? { jump_to: jump } : {}),
   });
 
   // Rejected with nowhere to jump back to: the run is over. Without this it

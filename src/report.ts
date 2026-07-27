@@ -20,6 +20,8 @@ type Row = {
   ms?: number;
   output?: string;
   artifacts?: string[];
+  /** Set when this row sent the thread backwards — rendered as its own arc. */
+  jumpTo?: string;
 };
 
 /**
@@ -77,13 +79,14 @@ export function rowsFrom(events: Event[]): Row[] {
           row.ms = typeof e.ms === "number" ? e.ms : undefined;
           row.output = typeof e.output === "string" ? e.output : undefined;
           const missing = Array.isArray(e.missing) ? (e.missing as string[]) : [];
-          const why =
+          row.detail =
             missing.length > 0
               ? `exited 0 but did not produce ${missing.join(", ")}`
               : typeof e.error === "string"
                 ? e.error
                 : `exit ${e.code}`;
-          row.detail = typeof e.jump_to === "string" ? `${why} → back to ${e.jump_to}` : why;
+          // The jump is its own row on the timeline rather than a clause here.
+          if (typeof e.jump_to === "string") row.jumpTo = e.jump_to;
         }
         break;
       }
@@ -101,6 +104,7 @@ export function rowsFrom(events: Event[]): Row[] {
         if (row) {
           row.status = e.result === "pass" ? "ok" : "answered-no";
           if (typeof e.reason === "string") row.detail = `${row.detail} — ${e.reason}`;
+          if (typeof e.jump_to === "string") row.jumpTo = e.jump_to;
         }
         break;
       }
@@ -162,8 +166,11 @@ export function runBody(events: Event[], prefix = ""): string {
   const rows = rowsFrom(events);
   const link = (p: string) => `${prefix}${p}`;
 
+  const fileLink = (path: string, label: string) =>
+    `<a href="${escape(link(path))}" data-file="${escape(link(path))}">${escape(label)}</a>`;
+
   const items = rows
-    .map((r) => {
+    .flatMap((r) => {
       const dur = r.ms !== undefined ? seconds(r.ms) : "";
       const tags = [
         ...(r.kind === "agent" ? [`<span class="tag">agent</span>`] : []),
@@ -175,18 +182,30 @@ export function runBody(events: Event[], prefix = ""): string {
           ? `<div class="detail">waiting for a human</div>`
           : "";
       const files = [
-        ...(r.artifacts ?? []).map(
-          (a) => `<a href="${escape(link(a))}">${escape(a.split("/").pop() ?? a)}</a>`,
-        ),
-        ...(r.output ? [`<a href="${escape(link(`${r.output}/output.txt`))}">output</a>`] : []),
+        ...(r.artifacts ?? []).map((a) => fileLink(a, a.split("/").pop() ?? a)),
+        ...(r.output ? [fileLink(`${r.output}/output.txt`, "output")] : []),
       ];
       const filesRow =
         files.length > 0 ? `<div class="files">${files.join(`<span class="sep">·</span>`)}</div>` : "";
-      return `      <li>
-        <span class="mark ${r.status}">${MARKS[r.status]}</span>
-        <div><span class="step-id">${escape(r.step)}</span>${tags}${detail}${filesRow}</div>
-        <span class="dur">${dur}</span>
+
+      const step = `      <li class="is-${r.status}">
+        <span class="node ${r.status}">${MARKS[r.status]}</span>
+        <div class="card">
+          <div><span class="step-id">${escape(r.step)}</span>${tags}${detail}${filesRow}</div>
+          <span class="dur">${dur}</span>
+        </div>
       </li>`;
+
+      // A backward jump gets its own row, so the loop is visible as a shape
+      // rather than buried in a sentence.
+      if (!r.jumpTo) return [step];
+      return [
+        step,
+        `      <li class="jump">
+        <span class="node">↑</span>
+        <span class="jump-label">back to <span class="to">${escape(r.jumpTo)}</span></span>
+      </li>`,
+      ];
     })
     .join("\n");
 
@@ -194,7 +213,7 @@ export function runBody(events: Event[], prefix = ""): string {
   const toRead =
     artifacts.length > 0
       ? `<div class="files">Worth reading first: ${artifacts
-          .map((a) => `<a href="${escape(link(a.path))}">${escape(a.path.split("/").pop() ?? a.path)}</a>`)
+          .map((a) => fileLink(a.path, a.path.split("/").pop() ?? a.path))
           .join(`<span class="sep">·</span>`)}</div>`
       : "";
 

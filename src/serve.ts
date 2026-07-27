@@ -13,6 +13,7 @@ import { createReadStream, existsSync, readdirSync, readFileSync, statSync } fro
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { extname, join, normalize, resolve, sep } from "node:path";
 import type { Event } from "./journal.ts";
+import { markdownToHtml } from "./markdown.ts";
 import { runBody, summarize, type Summary } from "./report.ts";
 import { escape, RUN_STYLES, TOKENS } from "./theme.ts";
 
@@ -70,8 +71,10 @@ function ago(iso: string | undefined, now: number): string {
 
 const LAYOUT_STYLES = `
 .shell{display:grid;grid-template-columns:19rem 1fr;min-height:100dvh}
-aside{background:var(--rail);border-right:1px solid var(--border);padding:1.25rem 0;overflow-y:auto}
-aside h2{
+/* Scoped to the rail: the drawer is an <aside> too, and an unscoped rule here
+   was uppercasing every markdown heading rendered inside it. */
+.rail{background:var(--rail);border-right:1px solid var(--border);padding:1.25rem 0;overflow-y:auto}
+.rail h2{
   font-size:.68rem;text-transform:uppercase;letter-spacing:.07em;color:var(--subtle);
   margin:0 0 .6rem;padding:0 1.25rem;font-weight:600;
 }
@@ -97,29 +100,135 @@ pre.file{
   padding:1rem 1.1rem;overflow-x:auto;font-family:var(--mono);font-size:.78rem;line-height:1.6;
   white-space:pre-wrap;word-break:break-word;
 }
+
+/* ── Drawer ────────────────────────────────────────────────────────────────
+   Artifacts open here rather than navigating away, so you keep the timeline
+   while reading the thing it produced. Shadow is allowed: it floats. */
+.scrim{
+  position:fixed;inset:0;background:rgba(31,30,27,.28);opacity:0;pointer-events:none;
+  transition:opacity .18s ease;z-index:20;
+}
+.drawer{
+  position:fixed;top:0;right:0;bottom:0;width:min(46rem,72vw);
+  background:var(--bg);border-left:1px solid var(--border-strong);
+  box-shadow:-16px 0 40px rgba(31,30,27,.10);
+  transform:translateX(100%);transition:transform .2s cubic-bezier(.32,.72,0,1);
+  z-index:21;display:flex;flex-direction:column;
+}
+body.open .scrim{opacity:1;pointer-events:auto}
+body.open .drawer{transform:none}
+.drawer header{
+  display:flex;align-items:center;justify-content:space-between;gap:1rem;
+  padding:1rem 1.5rem;border-bottom:1px solid var(--border);background:var(--surface);
+}
+.drawer h3{margin:0;font-size:.92rem;font-weight:600}
+.drawer .path{font-family:var(--mono);font-size:.7rem;color:var(--subtle);margin-top:.15rem}
+.drawer .close{
+  border:1px solid var(--border-strong);background:var(--bg);color:var(--muted);
+  border-radius:var(--radius-sm);padding:.25rem .55rem;cursor:pointer;font-size:.75rem;line-height:1.4;
+}
+.drawer .close:hover{background:var(--sunk);color:var(--fg)}
+.drawer .body{padding:1.5rem;overflow-y:auto;flex:1}
+
+/* Rendered markdown. Comfortable, not dense — same as everything else. */
+.md{font-size:.88rem;line-height:1.65;max-width:44rem}
+.md h1,.md h2,.md h3,.md h4{line-height:1.3;margin:1.6rem 0 .5rem;font-weight:600}
+.md h1{font-size:1.15rem}
+.md h2{font-size:1rem;padding-bottom:.3rem;border-bottom:1px solid var(--border)}
+.md h3{font-size:.92rem}
+.md h4{font-size:.86rem;color:var(--muted)}
+.md > :first-child{margin-top:0}
+.md p{margin:.7rem 0}
+.md ul,.md ol{margin:.6rem 0;padding-left:1.3rem}
+.md li{margin:.25rem 0}
+.md code{background:var(--sunk);padding:.1rem .3rem;border-radius:.25rem}
+.md pre{
+  background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);
+  padding:.85rem 1rem;overflow-x:auto;margin:.8rem 0;
+}
+.md pre code{background:none;padding:0;font-size:.78rem;line-height:1.55}
+.md blockquote{
+  margin:.8rem 0;padding:.1rem 0 .1rem .9rem;border-left:2px solid var(--border-strong);
+  color:var(--muted);
+}
+.md hr{border:none;border-top:1px solid var(--border);margin:1.5rem 0}
+.md strong{font-weight:600;color:var(--ink)}
+.md table{border-collapse:collapse;margin:.8rem 0;font-size:.82rem}
+.md td,.md th{border:1px solid var(--border);padding:.35rem .6rem;text-align:left}
 `;
 
-/** Poll for changes and swap the main pane. Keeps scroll position. */
-const LIVE_SCRIPT = `
+/**
+ * Two behaviours, both progressive enhancement — every link still works with
+ * JS off, it just navigates instead of sliding in.
+ *
+ *   1. poll a cheap state token and swap the panes, keeping scroll position
+ *   2. open artifacts in a drawer rather than leaving the timeline
+ */
+const CLIENT_SCRIPT = `
 <script>
 (function(){
-  var key = location.pathname + location.search;
+  var body = document.body;
+  var drawer = document.getElementById('drawer');
+  var title = document.getElementById('drawer-title');
+  var path = document.getElementById('drawer-path');
+  var content = document.getElementById('drawer-body');
+
+  function close(){ body.classList.remove('open'); history.replaceState(null,'',location.pathname); }
+
+  async function open(href, push){
+    try {
+      var res = await fetch(href + (href.indexOf('?') < 0 ? '?' : '&') + 'frag=1', {cache:'no-store'});
+      if (!res.ok) { location.href = href; return; }
+      var data = await res.json();
+      title.textContent = data.name;
+      path.textContent = data.path;
+      content.innerHTML = data.html;
+      content.scrollTop = 0;
+      body.classList.add('open');
+      if (push !== false) history.replaceState(null, '', location.pathname + '?open=' + encodeURIComponent(data.path));
+    } catch (e) { location.href = href; }
+  }
+
+  document.addEventListener('click', function(ev){
+    var a = ev.target.closest && ev.target.closest('a[data-file]');
+    if (!a || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.button !== 0) return;
+    ev.preventDefault();
+    open(a.getAttribute('data-file'));
+  });
+  document.addEventListener('keydown', function(ev){ if (ev.key === 'Escape') close(); });
+  document.getElementById('drawer-close').addEventListener('click', close);
+  document.getElementById('scrim').addEventListener('click', close);
+
+  // Deep link: /run/<id>?open=<path> restores the drawer on load.
+  var wanted = new URLSearchParams(location.search).get('open');
+  if (wanted) open(location.pathname.replace(/\\/$/, '') + '/' + wanted, false);
+
   setInterval(async function(){
     try {
-      var r = await fetch('/api/state', {cache:'no-store'});
-      var next = await r.text();
+      var next = await (await fetch('/api/state', {cache:'no-store'})).text();
       if (window.__wfState === undefined) { window.__wfState = next; return; }
       if (next !== window.__wfState) {
         window.__wfState = next;
-        var doc = new DOMParser().parseFromString(await (await fetch(key,{cache:'no-store'})).text(), 'text/html');
-        var main = document.querySelector('main'), aside = document.querySelector('aside');
+        var html = await (await fetch(location.pathname, {cache:'no-store'})).text();
+        var doc = new DOMParser().parseFromString(html, 'text/html');
+        var main = document.querySelector('main'), rail = document.querySelector('.rail');
         if (main && doc.querySelector('main')) main.innerHTML = doc.querySelector('main').innerHTML;
-        if (aside && doc.querySelector('aside')) aside.innerHTML = doc.querySelector('aside').innerHTML;
+        if (rail && doc.querySelector('.rail')) rail.innerHTML = doc.querySelector('.rail').innerHTML;
       }
     } catch (e) { /* server stopped; keep the last render */ }
   }, 1500);
 })();
 </script>`;
+
+const DRAWER_MARKUP = `
+  <div class="scrim" id="scrim"></div>
+  <aside class="drawer" id="drawer" aria-hidden="true">
+    <header>
+      <div><h3 id="drawer-title"></h3><div class="path" id="drawer-path"></div></div>
+      <button class="close" id="drawer-close">Esc</button>
+    </header>
+    <div class="body" id="drawer-body"></div>
+  </aside>`;
 
 function page(title: string, runs: RunEntry[], selected: string | undefined, body: string): string {
   const now = Date.now();
@@ -147,7 +256,7 @@ function page(title: string, runs: RunEntry[], selected: string | undefined, bod
 </head>
 <body>
   <div class="shell">
-    <aside>
+    <aside class="rail">
       <h2>Runs</h2>
       ${items}
     </aside>
@@ -155,7 +264,8 @@ function page(title: string, runs: RunEntry[], selected: string | undefined, bod
 ${body}
     </main>
   </div>
-${LIVE_SCRIPT}
+${DRAWER_MARKUP}
+${CLIENT_SCRIPT}
 </body>
 </html>
 `;
@@ -236,10 +346,25 @@ export function serve(options: ServeOptions): ReturnType<typeof createServer> {
         return;
       }
       const ext = extname(target);
-      // Text renders in the shell so you keep the run list; anything else streams.
-      if (ext === ".md" || ext === ".txt" || ext === ".jsonl") {
-        const body = readFileSync(target, "utf8");
+      const isText = ext === ".md" || ext === ".txt" || ext === ".jsonl" || ext === ".json";
+      if (isText) {
+        const raw = readFileSync(target, "utf8");
         const name = target.slice(entry.dir.length + 1);
+        const short = name.split("/").pop() ?? name;
+        // Markdown gets rendered; everything else stays verbatim, because the
+        // point of `output.txt` is to see exactly what the agent printed.
+        const rendered =
+          ext === ".md"
+            ? `<div class="md">${markdownToHtml(raw)}</div>`
+            : `<pre class="file">${escape(raw)}</pre>`;
+
+        // The drawer asks for a fragment; a direct visit gets a whole page, so
+        // every link still works with JavaScript off.
+        if (url.searchParams.get("frag") === "1") {
+          res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+          res.end(JSON.stringify({ name: short, path: name, html: rendered }));
+          return;
+        }
         res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
         res.end(
           page(
@@ -247,9 +372,9 @@ export function serve(options: ServeOptions): ReturnType<typeof createServer> {
             runs,
             id,
             `<div class="crumb"><a href="/run/${encodeURIComponent(id)}">← ${escape(entry.summary.workflow)}</a></div>
-  <div class="run-head"><h1>${escape(name.split("/").pop() ?? name)}</h1>
+  <div class="run-head"><h1>${escape(short)}</h1>
   <div class="run-meta">${escape(name)}</div></div>
-  <pre class="file">${escape(body)}</pre>`,
+  ${rendered}`,
           ),
         );
         return;

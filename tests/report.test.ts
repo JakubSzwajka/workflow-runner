@@ -46,9 +46,21 @@ test("shows a retry as a second attempt, not a duplicate step", () => {
   const tests = rows.filter((r) => r.step === "test");
   assert.equal(tests.length, 2);
   assert.equal(tests[0]?.status, "failed");
-  assert.equal(tests[0]?.detail, "exit 1 → back to build");
   assert.equal(tests[1]?.attempt, 2);
   assert.equal(tests[1]?.status, "ok");
+});
+
+test("a backward jump is its own thing, not a clause in the failure text", () => {
+  // The timeline draws the jump as a row on the rail, so the reason and the
+  // target are separate: "exit 1" is why, `jumpTo` is where.
+  const rows = rowsFrom(fixture("retry-run.jsonl"));
+  const failed = rows.find((r) => r.status === "failed");
+  assert.equal(failed?.detail, "exit 1", "the reason alone");
+  assert.equal(failed?.jumpTo, "build", "the target, separately");
+
+  const html = report(fixture("retry-run.jsonl"));
+  assert.match(html, /class="jump"/, "rendered as a jump row");
+  assert.match(html, /back to <span class="to">build<\/span>/);
 });
 
 test("summarizes without a workflow file", () => {

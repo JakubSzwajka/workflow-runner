@@ -27,7 +27,8 @@ writeFileSync(
     "",
   ].join("\n"),
 );
-writeFileSync(join(runDir, "steps", "draft", "1", "plan.md"), "the plan\n");
+writeFileSync(join(runDir, "steps", "draft", "1", "plan.md"), "# Plan\n\nthe plan, with `code` and **bold**.\n");
+writeFileSync(join(runDir, "steps", "draft", "1", "output.txt"), "raw agent stdout\n");
 // A secret one directory above the run root, i.e. what traversal would target.
 writeFileSync(join(runsRoot, "secret.txt"), "do not serve me\n");
 
@@ -92,10 +93,33 @@ test("an unknown run is a page, not a crash", async () => {
 });
 
 test("the page never offers to answer a gate", async () => {
-  // The viewer must not become a controller. If a form or a POST shows up here,
-  // that was a decision someone should have argued for — not a convenience.
+  // The viewer must not become a controller. Chrome is allowed to have
+  // controls — the drawer has a close button — but nothing may submit, and
+  // nothing may write. If that changes it should be an argument, not a
+  // convenience that arrived with a button.
   const res = await get(`/run/${runId}`);
   assert.ok(!/<form/i.test(res.body), "no form");
-  assert.ok(!/<button/i.test(res.body), "no button");
-  assert.ok(!/method=["']post/i.test(res.body), "no POST");
+  assert.ok(!/method\s*:\s*["']POST/i.test(res.body), "no POST from the page");
+  assert.ok(!/method=["']post/i.test(res.body), "no POST form");
+
+  const buttons = [...res.body.matchAll(/<button[^>]*id="([^"]*)"/g)].map((m) => m[1]);
+  assert.deepEqual(buttons, ["drawer-close"], "the only button closes the drawer");
+});
+
+test("markdown artifacts are rendered, raw output is not", async () => {
+  const md = await get(`/run/${runId}/steps/draft/1/plan.md?frag=1`);
+  const parsed = JSON.parse(md.body) as { name: string; path: string; html: string };
+  assert.equal(parsed.name, "plan.md");
+  assert.match(parsed.html, /class="md"/, "markdown is rendered");
+
+  const txt = await get(`/run/${runId}/steps/draft/1/output.txt?frag=1`);
+  const raw = JSON.parse(txt.body) as { html: string };
+  assert.match(raw.html, /<pre class="file">/, "output stays verbatim");
+});
+
+test("a direct visit to an artifact still works without JavaScript", async () => {
+  const res = await get(`/run/${runId}/steps/draft/1/plan.md`);
+  assert.equal(res.status, 200);
+  assert.match(res.body, /class="runs"/, "full page, sidebar and all");
+  assert.match(res.body, /class="md"/);
 });

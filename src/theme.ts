@@ -78,16 +78,40 @@ export const RUN_STYLES = `
 .notice .files{margin-top:.4rem}
 .notice .files a{font-family:var(--mono);font-size:.8rem}
 
-ol.steps{
-  list-style:none;padding:0;margin:0;background:var(--surface);
-  border:1px solid var(--border);border-radius:var(--radius);overflow:hidden;
-}
+/* ── Timeline ──────────────────────────────────────────────────────────────
+   A rail down the left with a node per attempt, so the run reads top to
+   bottom and a backward jump is a visible arc rather than a sentence. */
+ol.steps{list-style:none;padding:0;margin:0;position:relative}
 ol.steps li{
-  display:grid;grid-template-columns:1.25rem 1fr auto;gap:.7rem;align-items:baseline;
-  padding:.7rem .9rem;border-bottom:1px solid var(--border);
+  position:relative;padding:0 0 .9rem 2.6rem;
 }
-ol.steps li:last-child{border-bottom:none}
-ol.steps li:hover{background:var(--sunk)}
+ol.steps li:last-child{padding-bottom:0}
+
+/* the rail itself, drawn between nodes rather than behind them */
+ol.steps li::before{
+  content:"";position:absolute;left:.72rem;top:1.5rem;bottom:-.15rem;
+  width:1px;background:var(--border-strong);
+}
+ol.steps li:last-child::before{display:none}
+
+.node{
+  position:absolute;left:0;top:.05rem;width:1.45rem;height:1.45rem;
+  display:grid;place-items:center;border-radius:50%;
+  background:var(--surface);border:1px solid var(--border-strong);
+  font-size:.72rem;line-height:1;z-index:1;
+}
+.node.ok{border-color:var(--ok);color:var(--ok)}
+.node.failed,.node.answered-no{border-color:var(--bad);color:var(--bad)}
+.node.waiting,.node.running{border-color:var(--warn);color:var(--warn);background:var(--warn-surface)}
+
+.card{
+  background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);
+  padding:.6rem .8rem;display:grid;grid-template-columns:1fr auto;gap:.6rem;align-items:baseline;
+}
+.card:hover{border-color:var(--border-strong)}
+li.is-waiting .card{background:var(--warn-surface);border-color:#eddcc0}
+li.is-failed .card{border-color:#f0cfc8}
+
 .step-id{font-family:var(--mono);font-weight:600;font-size:.85rem;color:var(--ink)}
 .tag{
   font-size:.65rem;text-transform:uppercase;letter-spacing:.04em;color:var(--subtle);
@@ -95,10 +119,19 @@ ol.steps li:hover{background:var(--sunk)}
 }
 .detail{color:var(--muted);font-size:.82rem;margin-top:.2rem}
 .detail.bad{color:var(--bad)}
-.files{margin-top:.25rem;font-size:.78rem}
+.files{margin-top:.3rem;font-size:.78rem}
 .files a{font-family:var(--mono)}
 .files .sep{color:var(--border-strong);margin:0 .35rem}
 .dur{color:var(--subtle);font-size:.75rem;font-family:var(--mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+
+/* A backward jump: its own row on the rail, so the loop is visible. */
+li.jump{padding-left:2.6rem;padding-bottom:.9rem}
+li.jump::before{border-left:1px dashed var(--bad);background:none;width:0;left:.715rem}
+li.jump .node{border-style:dashed;border-color:var(--bad);color:var(--bad);background:var(--bg)}
+.jump-label{
+  color:var(--bad);font-size:.76rem;display:inline-block;padding:.1rem 0;
+}
+.jump-label .to{font-family:var(--mono);font-weight:600}
 `;
 
 export const escape = (s: string): string =>
