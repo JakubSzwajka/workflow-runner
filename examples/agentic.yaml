@@ -1,0 +1,29 @@
+# The shape the whole tool exists for: agent proposes, agent critiques,
+# human decides — with the loop enforced by the runner, not by a prompt.
+#
+#   wf run examples/agentic.yaml
+#
+# Needs an agent CLI. To try the shape without spending anything, point a
+# provider at a script: see docs/agents.md.
+
+name: agentic
+
+steps:
+  - id: draft
+    agent: write a migration plan for the change described in CHANGES.md
+    produce: plan.md
+
+  - id: critique
+    agent: >
+      Read plan.md from the previous step's directory. Find blocking problems —
+      missing rollback, unsafe ordering, anything that would lose data.
+      Write them to findings.md. Exit 1 if any are blocking.
+    produce: findings.md
+    on_fail: draft          # ← back around the loop
+
+  - id: sign-off
+    ask: does the plan hold up?
+    on_fail: draft
+
+  - id: apply
+    run: ./migrate.sh --commit

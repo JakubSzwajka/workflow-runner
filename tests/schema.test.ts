@@ -28,9 +28,49 @@ test("rejects a step with neither run nor ask", () => {
   assert.match(problems.join(), /needs `run`.*or `ask`/);
 });
 
-test("rejects a step with both run and ask", () => {
-  const problems = validate({ name: "x", steps: [{ id: "a", run: "ls", ask: "ok?" }] });
-  assert.match(problems.join(), /both `run` and `ask`/);
+test("rejects a step that does more than one thing", () => {
+  assert.match(
+    validate({ name: "x", steps: [{ id: "a", run: "ls", ask: "ok?" }] }).join(),
+    /`run` and `ask` — a step does one thing/,
+  );
+  assert.match(
+    validate({ name: "x", steps: [{ id: "a", run: "ls", agent: "think" }] }).join(),
+    /`run` and `agent`/,
+  );
+});
+
+test("accepts an agent step, with and without a provider", () => {
+  assert.deepEqual(validate({ name: "x", steps: [{ id: "a", agent: "write the plan" }] }), []);
+  assert.deepEqual(
+    validate({ name: "x", steps: [{ id: "a", agent: "review it", provider: "codex" }] }),
+    [],
+  );
+});
+
+test("rejects `provider` on a step that is not an agent", () => {
+  assert.match(
+    validate({ name: "x", steps: [{ id: "a", run: "ls", provider: "codex" }] }).join(),
+    /only applies to `agent:`/,
+  );
+});
+
+test("accepts `produce` as a string or a list", () => {
+  assert.deepEqual(validate({ name: "x", steps: [{ id: "a", agent: "go", produce: "plan.md" }] }), []);
+  assert.deepEqual(
+    validate({ name: "x", steps: [{ id: "a", run: "go", produce: ["a.md", "b.md"] }] }),
+    [],
+  );
+});
+
+test("rejects `produce` on an ask step, and paths that escape the step directory", () => {
+  assert.match(
+    validate({ name: "x", steps: [{ id: "a", ask: "ok?", produce: "x.md" }] }).join(),
+    /does not apply to `ask:`/,
+  );
+  assert.match(
+    validate({ name: "x", steps: [{ id: "a", agent: "go", produce: "../escape.md" }] }).join(),
+    /no `\.\.`/,
+  );
 });
 
 test("rejects duplicate ids", () => {

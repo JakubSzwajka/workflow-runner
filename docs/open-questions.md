@@ -16,11 +16,11 @@ to be right; the point of cutting was that none of them are needed to run anythi
 |---|---|
 | `on:` — trigger → path routing | `--path` covers one caller. Additive |
 | `skip_when:` on steps | needs a step that's actually noise often enough to matter |
+| `parallel:` fan-out | steps are sequential; nothing has needed otherwise yet |
 | `repeat_with:` / `max:` — loops | until a real loop runs, the ceiling is a guess |
 | `retries:` on steps | needs a step that actually flakes |
-| `by:` on gates | two gate kinds infer fine from `run:` vs `ask:`. A third (agent) needs the field |
+| `by:` on gates | resolved differently — `run:`/`agent:`/`ask:` are the three kinds, no extra field needed |
 | `rounds:` on gates | needs a gate that wants more than one attempt |
-| `parallel:` | nothing runs in parallel until build-order step 3+ |
 | Where workflow files conventionally live | `wf run ./path.yaml` needs no convention |
 | Enforcement (hooks that block a commit) | needs evidence the tool is worth routing around |
 | Cross-project workflow sharing | not until the format has stopped moving |
@@ -61,15 +61,19 @@ Options: reject it; warn but allow; leave it and let the workflow author check. 
 last one, with the caveat written into the skill. Worth deciding once there's a real workflow
 that wants a forward jump — or once one silently skips something and burns someone.
 
-### C. Which format survives
+### C. A ceiling on agent loops
 
-MVP collapsed gates into steps and dropped `paths:`. The [older format](format.md) still reads
-better for the *design sketches* in `examples/` — `feature.yaml` and `incident.yaml` say more
-with separate gates than they would as flat step lists.
+`on_fail` between two `agent:` steps loops with nothing stopping it. For shell commands that's
+fine — they fail fast and cost nothing. For models it is a way to spend real money while you
+are not watching.
 
-Open: whether prose steps (`do:`) arriving with the agent adapter bring `gates:` back with
-them, or whether `ask:` genuinely covers it. Do not resolve this by rewriting the examples —
-resolve it by writing an agent workflow and seeing which shape it wants.
+`max:` was postponed on the grounds that "until a real loop runs, the ceiling is a guess".
+A real loop now runs, so the guess is smaller: probably 3–5, and hitting it should **pause**
+the run (the same pause a human gate uses) rather than fail it, so you can look and decide.
+
+Undecided: whether the ceiling belongs on the step, on the workflow, or in config as a global
+default. Leaning per-step with a conservative global default, since a critique loop and a
+flaky-test retry want different numbers.
 
 ### D. Publishing
 
@@ -86,6 +90,9 @@ that lives in your dotfiles. No rush — nothing about the current shape blocks 
 
 | Question | Decision | Where |
 |---|---|---|
+| How agents attach | `agent:` + `provider:`, resolved through `~/.wf/config.yaml` | [agents.md](agents.md) |
+| How artifacts pass between steps | Files in the step's directory; later steps get **paths**, never values | [agents.md](agents.md) |
+| Proving an agent did the work | `produce:` as an assertion — exit 0 with a missing file is a failure | [agents.md](agents.md) |
 | Journal event shape | Flat, self-describing. One JSON object per line | [journal.md](journal.md#shape-flat-and-self-describing) |
 | Gates as a separate concept | **No** — collapsed into steps. An `ask:` step is a human gate | [mvp.md](mvp.md) |
 | What a step receives | Own fields + **paths** to prior outputs, not their contents | [journal.md](journal.md#what-a-step-receives) |

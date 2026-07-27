@@ -58,6 +58,27 @@ test("summarizes without a workflow file", () => {
   assert.equal(s.runId, "2026-07-26-120000-demo");
 });
 
+test("marks agent steps, and says why a produce assertion failed", () => {
+  const events: Event[] = [
+    { ts: "2026-07-27T12:00:00Z", seq: 1, run: "r", type: "run.started", workflow: "agentic" },
+    { ts: "2026-07-27T12:00:01Z", seq: 2, run: "r", type: "step.started", step: "draft", attempt: 1, kind: "agent" },
+    {
+      ts: "2026-07-27T12:00:09Z",
+      seq: 3,
+      run: "r",
+      type: "step.failed",
+      step: "draft",
+      attempt: 1,
+      code: 0,
+      missing: ["plan.md"],
+    },
+  ];
+  const rows = rowsFrom(events);
+  assert.equal(rows[0]?.kind, "agent");
+  assert.match(rows[0]?.detail ?? "", /exited 0 but did not produce plan\.md/);
+  assert.match(report(events), /agent/);
+});
+
 test("escapes untrusted text from the journal", () => {
   const events: Event[] = [
     { ts: "2026-07-26T12:00:00Z", seq: 1, run: "r", type: "run.started", workflow: "x" },

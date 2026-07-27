@@ -1,0 +1,153 @@
+# Agent steps
+
+A step whose work is a **prompt** rather than a command.
+
+```yaml
+- id: draft
+  agent: write the migration plan
+  produce: plan.md
+
+- id: critique
+  agent: find blocking problems in the plan. exit 1 if any are blocking.
+  provider: codex          # overrides the default
+  produce: findings.md
+  on_fail: draft           # ← back around the loop
+
+- id: sign-off
+  ask: does the plan hold up?
+  on_fail: draft
+```
+
+That's the pattern the whole tool exists for: **agent proposes, agent critiques, human decides**
+— with the loop enforced by the runner rather than by an instruction a model might drift away
+from. When `sign-off` is reached, no agent is running to overrule it.
+
+---
+
+## Providers
+
+`agent:` resolves to a command through `~/.wf/config.yaml`:
+
+```yaml
+default_provider: claude
+providers:
+  claude: claude -p {prompt}
+  codex:  codex exec {prompt}
+  pi:     pi run {prompt}
+```
+
+`{prompt}` is substituted with the **shell-quoted** prompt; a template without the placeholder
+gets it appended. Quoting is not optional — prompts contain quotes, `$`, backticks and
+newlines, and any one of them unquoted is a broken command at best.
+
+The file is optional. Without it, `claude` and `codex` are defined and `claude` is the default.
+User entries merge over the built-ins rather than replacing them.
+
+---
+
+## What the agent is told
+
+Every `agent:` prompt is prefixed with a preamble, written to `prompt.txt` in the step
+directory so you can always see exactly what was sent:
+
+```
+You are step 2 of 4 in the workflow "release".
+
+This is a headless, one-shot run inside an automated workflow. Nobody is reading your
+output live and nobody will answer questions. If you need a decision you cannot make,
+do not guess and do not ask — write what you know and exit with a non-zero status,
+explaining what is blocked. A later step or a human will pick it up.
+
+Write any files you produce into: /path/to/.wf/runs/<id>/steps/critique/1
+This step MUST leave this file there, or it counts as failed:
+  - findings.md
+
+Earlier steps left their output in these directories, newest last:
+  - /path/to/.wf/runs/<id>/steps/draft/2
+
+The task:
+<your agent: text>
+```
+
+**"Nobody will answer questions" is the load-bearing line.** Without it, an agent that hits a
+decision either stalls or invents an answer. With it, the failure becomes a non-zero exit —
+which `on_fail` can route and a human can pick up.
+
+Steps also get environment variables, for `run:` steps and any script the agent shells out to:
+
+| Variable | Meaning |
+|---|---|
+| `WF_STEP_DIR` | this step's own directory — write output here |
+| `WF_PREV_DIRS` | colon-separated directories of earlier steps, oldest first |
+| `WF_RUN_DIR` | the run's root |
+
+`WF_PREV_DIRS` holds the **latest attempt per step**. After a backward jump the superseded
+attempt is still on disk as evidence, but it isn't offered to the next step — otherwise an
+agent will happily read a stale file.
+
+---
+
+## Artifacts are files, not values
+
+Nothing is passed between steps. A step writes files into its own directory; later steps get
+**paths** and read what they need.
+
+That keeps prompts bounded no matter how long the run gets, and it keeps steps honest about
+their dependencies — a step that never opens a prior file didn't need it.
+
+`produce:` is an assertion, checked after the step exits:
+
+```yaml
+produce: plan.md
+produce: [plan.md, risks.md]     # a list works too
+```
+
+**Exit 0 with a missing file counts as a failure.** This matters far more for agents than for
+commands: a shell command's exit code means something, while a model will cheerfully exit 0
+having done nothing. The journal records exactly what was missing:
+
+```json
+{"type":"step.failed","step":"draft","code":0,"missing":["plan.md"]}
+```
+
+---
+
+## What `produce:` does not prove
+
+That a file exists. Not that it's any good.
+
+Real verification is a *step*, and the format already has two kinds:
+
+```yaml
+- id: critique
+  agent: find blocking problems. exit 1 if any are blocking.
+  on_fail: draft            # an agent checks the agent
+
+- id: sign-off
+  ask: does this hold up?   # a human checks both
+  on_fail: draft
+```
+
+An agent step in a loop with no ceiling can burn real money — `max:` is still
+[postponed](open-questions.md), so watch the first few runs of any loop you write rather than
+walking away from it.
+
+---
+
+## Testing a workflow without spending anything
+
+Point a provider at a script:
+
+```yaml
+providers:
+  fake: ./test/fake-agent.sh {prompt}
+```
+
+```bash
+#!/bin/bash
+echo "$1"                                  # see the full prompt
+echo "output" > "$WF_STEP_DIR/plan.md"     # satisfy produce:
+```
+
+Which is how the loop above was verified end to end: the backward jump, the preamble, the env
+vars, and the `produce:` assertion catching an agent that exits 0 and writes nothing.

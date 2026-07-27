@@ -13,12 +13,13 @@ export type ExecResult = {
 };
 
 /** Run a command through the shell, capturing combined output. */
-export function exec(command: string, cwd: string): ExecResult {
+export function exec(command: string, cwd: string, env?: Record<string, string>): ExecResult {
   const result = spawnSync(command, {
     shell: true,
     cwd,
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
+    env: env ? { ...process.env, ...env } : process.env,
   });
 
   if (result.error) {

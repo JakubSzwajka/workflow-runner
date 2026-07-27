@@ -10,8 +10,14 @@ export type Step = {
   id: string;
   /** A shell command. Exit 0 continues. */
   run?: string;
+  /** A prompt for an agent. Runs headlessly through a provider. */
+  agent?: string;
+  /** Which provider runs `agent:`. Defaults to config's default_provider. */
+  provider?: string;
   /** A question for a human. The run pauses and the process exits. */
   ask?: string;
+  /** Files the step must leave in its own directory, or it counts as failed. */
+  produce?: string | string[];
   /** Id of a step to jump back to when this one fails. */
   on_fail?: string;
 };
@@ -22,7 +28,7 @@ export type Workflow = {
 };
 
 const WORKFLOW_KEYS = new Set(["name", "steps"]);
-const STEP_KEYS = new Set(["id", "run", "ask", "on_fail"]);
+const STEP_KEYS = new Set(["id", "run", "agent", "provider", "ask", "produce", "on_fail"]);
 
 /**
  * Fields we designed, then deliberately postponed out of MVP. Naming them
@@ -30,15 +36,14 @@ const STEP_KEYS = new Set(["id", "run", "ask", "on_fail"]);
  * them creeping back in one workflow at a time.
  */
 const POSTPONED: Record<string, string> = {
-  produce: "postponed — MVP does not track artifacts",
-  done_when: "postponed — a step finishes when its command exits 0",
+  done_when: "postponed — a step finishes when its command exits 0 and its `produce:` files exist",
   gate: "gates collapsed into steps — use `ask:` on a step of its own",
   repeat_with: "postponed — no loops in MVP",
-  max: "postponed — no loops in MVP",
+  max: "postponed — no loop ceiling yet. Watch agent steps with `on_fail`",
   retries: "postponed — a failing step pauses the run",
-  by: "postponed — `run:` is a command, `ask:` is a human",
+  by: "postponed — `run:` is a command, `agent:` is a model, `ask:` is a human",
   skip_when: "postponed",
-  do: "MVP runs shell commands — use `run:`. Prose steps arrive with the agent adapter",
+  do: "use `agent:` for a prompt, or `run:` for a command",
 };
 
 export class ValidationError extends Error {
@@ -103,10 +108,33 @@ export function validate(doc: unknown): string[] {
       ids.add(step.id);
     }
 
-    const hasRun = typeof step.run === "string" && step.run.trim() !== "";
-    const hasAsk = typeof step.ask === "string" && step.ask.trim() !== "";
-    if (hasRun && hasAsk) problems.push(`${label}: has both \`run\` and \`ask\` — pick one`);
-    if (!hasRun && !hasAsk) problems.push(`${label}: needs \`run\` (a command) or \`ask\` (a human)`);
+    const filled = (key: string) => typeof step[key] === "string" && (step[key] as string).trim() !== "";
+    const kinds = (["run", "agent", "ask"] as const).filter(filled);
+    if (kinds.length > 1) {
+      problems.push(`${label}: has ${kinds.map((k) => `\`${k}\``).join(" and ")} — a step does one thing`);
+    }
+    if (kinds.length === 0) {
+      problems.push(`${label}: needs \`run\` (a command), \`agent\` (a prompt), or \`ask\` (a human)`);
+    }
+
+    if ("provider" in step) {
+      if (typeof step.provider !== "string" || step.provider.trim() === "") {
+        problems.push(`${label}: \`provider\` must be a provider name`);
+      } else if (!filled("agent")) {
+        problems.push(`${label}: \`provider\` only applies to \`agent:\` steps`);
+      }
+    }
+
+    if ("produce" in step) {
+      const files = Array.isArray(step.produce) ? step.produce : [step.produce];
+      if (files.some((f) => typeof f !== "string" || f.trim() === "")) {
+        problems.push(`${label}: \`produce\` must be a filename or a list of them`);
+      } else if (filled("ask")) {
+        problems.push(`${label}: \`produce\` does not apply to \`ask:\` — a human answers, it writes nothing`);
+      } else if (files.some((f) => (f as string).includes(".."))) {
+        problems.push(`${label}: \`produce\` names files inside the step's own directory — no \`..\``);
+      }
+    }
 
     if ("on_fail" in step && typeof step.on_fail !== "string") {
       problems.push(`${label}: \`on_fail\` must be a step id`);

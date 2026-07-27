@@ -1,6 +1,6 @@
 ---
 name: workflow-runner
-description: Author and run `wf` workflows — YAML files where each step runs a shell command or asks a human, the run pauses by exiting the process, and `wf resume` picks it up later from an append-only journal. Use when the user wants a repeatable multi-step process with real checkpoints (release, migration, deploy, incident runbook, review loop), wants a process that can stop overnight and continue, asks to "make this a workflow", mentions `wf`/workflow-runner/`run.jsonl`, or when a long procedure keeps getting done half-right from memory. Not for one-off scripts, parallel work, or anything needing a DAG.
+description: Author and run `wf` workflows — YAML files where each step runs a shell command, prompts an agent (claude/codex, headless and one-shot), or asks a human; the run pauses by exiting the process and `wf resume` picks it up later from an append-only journal. Use when the user wants a repeatable multi-step process with real checkpoints (release, migration, deploy, incident runbook), wants agent work with gates that hold rather than gates the model can talk itself past, wants a plan→critique→approve loop, wants a process that can stop overnight and continue, asks to "make this a workflow", or mentions `wf`/workflow-runner/`run.jsonl`. Not for one-off scripts, parallel work, or anything needing a DAG.
 ---
 
 # Authoring `wf` workflows
@@ -14,7 +14,9 @@ Repo: `~/DEV/priv/workflow-runner`. Full docs: `docs/what-is-this.md`.
 ## When this is the right tool
 
 **Good fit** — a process with more than three steps where at least one point genuinely needs a
-human to look before continuing, and where being interrupted is normal.
+human to look before continuing, and where being interrupted is normal. Also: any agent work
+where a checkpoint has to actually hold, since the gate lives in the runner rather than in a
+prompt the model can drift past.
 
 **Bad fit** — say so and suggest a plain script instead:
 
@@ -27,7 +29,7 @@ only thing you're gaining, and that's usually not enough.
 
 ## The format
 
-Four fields. That's all there is.
+A step does exactly one of three things: runs a command, prompts an agent, or asks a human.
 
 ```yaml
 name: release
@@ -40,9 +42,13 @@ steps:
     run: npm test
     on_fail: build          # ← backward jump
 
+  - id: notes
+    agent: draft the release notes from the commits since the last tag
+    produce: NOTES.md       # must exist afterwards, or the step failed
+
   - id: review
-    ask: does the changelog read right?
-    on_fail: build
+    ask: do the release notes read right?
+    on_fail: notes
 
   - id: publish
     run: npm publish
@@ -52,10 +58,52 @@ steps:
 |---|---|
 | `id` | unique; how `on_fail` refers to it |
 | `run` | shell command. Exit 0 continues, non-zero fails |
+| `agent` | a prompt. Runs headlessly through a provider |
+| `provider` | which agent CLI runs it — defaults to config's `default_provider` |
 | `ask` | a question for a human. The run pauses and the **process exits** |
+| `produce` | file(s) the step must leave in its own directory. Not valid on `ask:` |
 | `on_fail` | id of an **earlier** step to jump back to |
 
-A step has `run` **or** `ask`, never both. Steps are an ordered list — order is the flow.
+One of `run` / `agent` / `ask` per step, never two. Steps are an ordered list — order is the
+flow.
+
+## Agent steps
+
+Full detail in `docs/agents.md`. What matters when authoring:
+
+**The canonical shape is agent → agent-critique → human.** This is what the tool is for:
+
+```yaml
+- id: draft
+  agent: write the migration plan
+  produce: plan.md
+- id: critique
+  agent: find blocking problems. exit 1 if any are blocking.
+  produce: findings.md
+  on_fail: draft
+- id: sign-off
+  ask: does the plan hold up?
+  on_fail: draft
+```
+
+**Always pair `agent:` with `produce:`.** A shell command's exit code means something; a
+model's doesn't — it will exit 0 having done nothing. `produce:` turns that into a failure the
+workflow can route.
+
+**Tell the agent to exit non-zero when blocked.** The preamble already says nobody will answer
+questions, but say it again in the prompt where it matters: *"exit 1 if any are blocking"*
+converts judgment into control flow.
+
+**Artifacts are files, never values.** Steps pass nothing to each other. An agent writes into
+`$WF_STEP_DIR` and reads earlier output from `$WF_PREV_DIRS` (latest attempt per step, oldest
+first). Write prompts that say *which file* to produce and *what to look for* in prior ones.
+
+**Watch the first run of any agent loop.** `max:` doesn't exist yet, so an `on_fail` cycle
+between two agents has no ceiling.
+
+**Providers** live in `~/.wf/config.yaml` (`claude` and `codex` built in). Use `provider:` on a
+step to override. For testing a workflow's shape without spending anything, point a provider at
+a script that echoes `$1` and writes the expected file.
 
 ## Where things live
 

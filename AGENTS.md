@@ -10,7 +10,8 @@ this points at.
 | new here | [docs/what-is-this.md](docs/what-is-this.md) — what it is and what it makes possible |
 | about to write code | [docs/mvp.md](docs/mvp.md) — the scope, the code shape, and the trap |
 | after the what, wanting the why | [VISION.md](VISION.md) — the one claim, and what it refuses to be |
-| touching the format | [examples/](examples/) then [docs/format.md](docs/format.md) |
+| touching the format | [examples/](examples/) then [docs/mvp.md](docs/mvp.md) |
+| writing an agent step | [docs/agents.md](docs/agents.md) — providers, preamble, artifacts |
 | touching the runner, viewer, or CLI | [docs/journal.md](docs/journal.md) — the contract all three share |
 | about to make a design call | [docs/open-questions.md](docs/open-questions.md) — check *Settled* before reopening |
 | tempted to adopt something instead | [docs/prior-art.md](docs/prior-art.md) — it was probably checked |
@@ -18,8 +19,8 @@ this points at.
 
 ## State of the repo
 
-MVP works. TypeScript, one runtime dependency (`yaml`), 28 tests, **no build step** — Node
-strips types natively.
+Works. TypeScript, one runtime dependency (`yaml`), 42 tests, **no build step** — Node strips
+types natively.
 
 ```bash
 npm install
@@ -28,8 +29,8 @@ npm run typecheck
 npm run wf -- run examples/demo.yaml     # or `wf ...` after `npm install -g .`
 ```
 
-Shell steps only. The agent adapter is the next piece of work — see the end of
-[docs/mvp.md](docs/mvp.md).
+Three kinds of step: `run:` a command, `agent:` a prompt, `ask:` a human. See
+[docs/agents.md](docs/agents.md) for the agent side.
 
 **Node runs these files in strip-only mode.** Types are erased, never transformed, so the
 source cannot use `enum`, parameter properties (`constructor(private x: string)`), namespaces,
@@ -48,12 +49,12 @@ docs/mvp.md            what was built and what it deliberately cuts
 docs/journal.md        run.jsonl event contract, run directory layout, resume semantics
 docs/prior-art.md      Goose, LangGraph, Temporal — what was checked and what gap is left
 docs/open-questions.md what is settled (with links) and what is deliberately not
-docs/format.md         the older, fuller format — superseded by mvp.md, see the note there
 docs/install.md        global install, no build step
 docs/using-in-a-repo.md where workflows live: repo vs global, and .gitignore
-src/                   schema, journal, shell, run, report, cli
+docs/agents.md         agent steps: providers, the preamble, artifacts
+src/                   schema, journal, config, shell, run, report, cli
 tests/                 node:test; fixtures/ holds hand-written journals
-examples/demo.yaml     the one that actually runs
+examples/              demo.yaml (shell, runnable) and agentic.yaml (the canonical shape)
 skills/                Claude Code skill, symlinked into ~/.claude/skills
 ```
 
@@ -62,7 +63,7 @@ symlinked into the global registry, so it is live on this machine the moment it 
 a stale claim there misleads every session in every repo, not just this one. Verify claims
 against the real CLI before writing them down.
 
-`src/` is flat, six files, on purpose. Do not introduce `adapters/` or `viewer/` directories
+`src/` is flat, seven files, on purpose. Do not introduce `adapters/` or `viewer/` directories
 until there is a second adapter or a second renderer to put in them.
 
 ## Conventions
@@ -70,7 +71,8 @@ until there is a second adapter or a second renderer to put in them.
 - **`report.ts` must never import from the runner.** It takes events and returns a string.
   `tests/report.test.ts` enforces this against a hand-written fixture; if that test starts
   needing the runner, the design has broken — fix the design, not the test.
-- **The format stays small.** Four fields: `id`, `run`, `ask`, `on_fail`. A new one needs a
+- **The format stays small.** Seven fields: `id`, `run`, `agent`, `provider`, `ask`, `produce`,
+  `on_fail`. A new one needs a
   workflow that genuinely cannot be written without it, and an entry in
   `docs/open-questions.md`. Postponed fields belong in `POSTPONED` in `src/schema.ts` so they
   produce a named error rather than a confusing one.

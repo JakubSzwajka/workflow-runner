@@ -12,7 +12,7 @@ import type { Event } from "./journal.ts";
 type Row = {
   step: string;
   attempt: number;
-  kind: "run" | "ask";
+  kind: "run" | "agent" | "ask";
   status: "ok" | "failed" | "waiting" | "answered-no" | "running";
   detail: string;
   ms?: number;
@@ -35,7 +35,13 @@ export function rowsFrom(events: Event[]): Row[] {
 
     switch (e.type) {
       case "step.started":
-        rows.push({ step, attempt, kind: "run", status: "running", detail: "" });
+        rows.push({
+          step,
+          attempt,
+          kind: e.kind === "agent" ? "agent" : "run",
+          status: "running",
+          detail: "",
+        });
         break;
       case "step.finished": {
         const row = find(step, attempt);
@@ -52,7 +58,14 @@ export function rowsFrom(events: Event[]): Row[] {
           row.status = "failed";
           row.ms = typeof e.ms === "number" ? e.ms : undefined;
           row.output = typeof e.output === "string" ? e.output : undefined;
-          row.detail = typeof e.jump_to === "string" ? `exit ${e.code} → back to ${e.jump_to}` : `exit ${e.code}`;
+          const missing = Array.isArray(e.missing) ? (e.missing as string[]) : [];
+          const why =
+            missing.length > 0
+              ? `exited 0 but did not produce ${missing.join(", ")}`
+              : typeof e.error === "string"
+                ? e.error
+                : `exit ${e.code}`;
+          row.detail = typeof e.jump_to === "string" ? `${why} → back to ${e.jump_to}` : why;
         }
         break;
       }
@@ -158,6 +171,7 @@ export function report(events: Event[]): string {
     .map((r) => {
       const dur = r.ms !== undefined ? `${(r.ms / 1000).toFixed(1)}s` : "";
       const attempt = r.attempt > 1 ? ` <span class="attempt">attempt ${r.attempt}</span>` : "";
+      const kind = r.kind === "agent" ? ` <span class="attempt">agent</span>` : "";
       const detail = r.detail
         ? `<div class="detail">${escape(r.detail)}</div>`
         : r.kind === "ask"
@@ -168,7 +182,7 @@ export function report(events: Event[]): string {
         : "";
       return `      <li>
         <span class="mark ${r.status}">${MARKS[r.status]}</span>
-        <div><span class="id">${escape(r.step)}</span>${attempt}${detail}${link}</div>
+        <div><span class="id">${escape(r.step)}</span>${kind}${attempt}${detail}${link}</div>
         <span class="dur">${dur}</span>
       </li>`;
     })

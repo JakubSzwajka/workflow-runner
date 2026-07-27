@@ -7,6 +7,7 @@
  */
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { commandFor, loadConfig, type Config } from "./config.ts";
 import { appendEvent, attemptsOf, readEvents, replay, type Event, type State } from "./journal.ts";
 import { indexOf, type Step, type Workflow } from "./schema.ts";
 import { exec } from "./shell.ts";
@@ -26,6 +27,13 @@ export type RunContext = {
 
 export function journalPath(dir: string): string {
   return join(dir, "run.jsonl");
+}
+
+/** Provider config, read once per process and only when an `agent:` step needs it. */
+let configCache: Config | undefined;
+function config(): Config {
+  configCache ??= loadConfig();
+  return configCache;
 }
 
 export function makeRunId(workflow: Workflow, now: Date): string {
@@ -51,6 +59,75 @@ function stepDir(ctx: RunContext, step: Step, attempt: number): string {
   const dir = join(ctx.dir, "steps", step.id, String(attempt));
   mkdirSync(dir, { recursive: true });
   return dir;
+}
+
+function produced(step: Step): string[] {
+  if (!step.produce) return [];
+  return Array.isArray(step.produce) ? step.produce : [step.produce];
+}
+
+/**
+ * The directory each earlier step left its output in, oldest step first.
+ *
+ * Only the latest attempt per step: after a backward jump, the superseded
+ * attempt is still on disk as evidence, but it is not what the next step
+ * should be reading — offering both invites an agent to consume a stale file.
+ */
+function priorDirs(ctx: RunContext, events: Event[]): string[] {
+  const latest = new Map<string, string>();
+  for (const e of events) {
+    if (e.type !== "step.finished") continue;
+    if (typeof e.step !== "string" || typeof e.output !== "string") continue;
+    latest.delete(e.step); // re-insert so ordering follows most recent completion
+    latest.set(e.step, join(ctx.dir, e.output));
+  }
+  return [...latest.values()];
+}
+
+/**
+ * What every step is told about its surroundings. `run:` steps are free to
+ * ignore it; `agent:` steps get the same values spelled out in the prompt,
+ * because a model cannot be relied on to read the environment.
+ */
+function stepEnv(ctx: RunContext, dir: string, events: Event[]): Record<string, string> {
+  return {
+    WF_RUN_DIR: ctx.dir,
+    WF_STEP_DIR: dir,
+    WF_PREV_DIRS: priorDirs(ctx, events).join(":"),
+  };
+}
+
+/**
+ * Prepended to every `agent:` prompt.
+ *
+ * The load-bearing line is "nobody will answer questions". Without it an agent
+ * that hits a decision will stall or invent an answer; with it, the failure
+ * becomes a non-zero exit, which the workflow can actually route with on_fail.
+ */
+function preamble(ctx: RunContext, step: Step, index: number, dir: string, events: Event[]): string {
+  const files = produced(step);
+  const prior = priorDirs(ctx, events);
+  const lines = [
+    `You are step ${index + 1} of ${ctx.workflow.steps.length} in the workflow "${ctx.workflow.name}".`,
+    "",
+    "This is a headless, one-shot run inside an automated workflow. Nobody is reading your",
+    "output live and nobody will answer questions. If you need a decision you cannot make,",
+    "do not guess and do not ask — write what you know and exit with a non-zero status,",
+    "explaining what is blocked. A later step or a human will pick it up.",
+    "",
+    `Write any files you produce into: ${dir}`,
+  ];
+  if (files.length > 0) {
+    lines.push(
+      `This step MUST leave ${files.length === 1 ? "this file" : "these files"} there, or it counts as failed:`,
+      ...files.map((f) => `  - ${f}`),
+    );
+  }
+  if (prior.length > 0) {
+    lines.push("", "Earlier steps left their output in these directories, newest last:", ...prior.map((p) => `  - ${p}`));
+  }
+  lines.push("", "The task:", "");
+  return lines.join("\n");
 }
 
 /**
@@ -94,14 +171,33 @@ export function execute(ctx: RunContext): Outcome {
 
     const attempt = attemptsOf(events, step.id) + 1;
     const dir = stepDir(ctx, step, attempt);
-    const command = step.run ?? "";
+
+    // An `agent:` step is a `run:` step whose command comes from the provider
+    // config and whose prompt carries the preamble. Everything after this is
+    // identical for both.
+    let command: string;
+    if (step.agent) {
+      const prompt = preamble(ctx, step, state.cursor, dir, events) + step.agent;
+      writeFileSync(join(dir, "prompt.txt"), `${prompt}\n`);
+      try {
+        command = commandFor(config(), step.provider, prompt);
+      } catch (err) {
+        emit({ type: "step.failed", step: step.id, attempt, error: (err as Error).message });
+        emit({ type: "run.paused", awaiting: "error" });
+        log(`  ✗  ${step.id}  ${(err as Error).message}`);
+        return "paused";
+      }
+    } else {
+      command = step.run ?? "";
+    }
     writeFileSync(join(dir, "command.txt"), `${command}\n`);
 
-    emit({ type: "step.started", step: step.id, attempt });
-    log(`  ▶  ${step.id}${attempt > 1 ? ` (attempt ${attempt})` : ""}  $ ${command}`);
+    emit({ type: "step.started", step: step.id, attempt, ...(step.agent ? { kind: "agent" } : {}) });
+    const shown = step.agent ? `${step.provider ?? config().defaultProvider}: ${step.agent}` : `$ ${command}`;
+    log(`  ▶  ${step.id}${attempt > 1 ? ` (attempt ${attempt})` : ""}  ${shown}`);
 
     const started = Date.now();
-    const result = exec(command, ctx.cwd);
+    const result = exec(command, ctx.cwd, stepEnv(ctx, dir, events));
     const ms = Date.now() - started;
     writeFileSync(join(dir, "output.txt"), result.output);
     if (result.output.trim() !== "") {
@@ -114,7 +210,12 @@ export function execute(ctx: RunContext): Outcome {
       );
     }
 
-    if (result.code === 0) {
+    // Exit 0 is necessary but not sufficient: a step that promised files has
+    // not finished until they exist. This is most of what makes `agent:` steps
+    // checkable at all — a model exits 0 far more readily than it does the work.
+    const missing = result.code === 0 ? produced(step).filter((f) => !existsSync(join(dir, f))) : [];
+
+    if (result.code === 0 && missing.length === 0) {
       emit({ type: "step.finished", step: step.id, attempt, ms, output: relative(ctx, dir) });
       log(`  ✓  ${step.id}  ${(ms / 1000).toFixed(1)}s`);
       state.cursor += 1;
@@ -130,9 +231,14 @@ export function execute(ctx: RunContext): Outcome {
       ms,
       code: result.code,
       output: relative(ctx, dir),
+      ...(missing.length > 0 ? { missing } : {}),
       ...(jump ? { jump_to: jump } : {}),
     });
-    log(`  ✗  ${step.id}  exit ${result.code}`);
+    log(
+      missing.length > 0
+        ? `  ✗  ${step.id}  exited 0 but did not produce: ${missing.join(", ")}`
+        : `  ✗  ${step.id}  exit ${result.code}`,
+    );
 
     if (jump) {
       log(`  ↩  back to ${jump}`);

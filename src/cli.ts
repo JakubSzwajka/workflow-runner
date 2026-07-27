@@ -180,10 +180,20 @@ function main(argv: string[]): void {
     case "validate": {
       const { workflow, path } = loadWorkflow(rest[0]);
       process.stdout.write(`✓ ${workflow.name} — ${workflow.steps.length} steps\n`);
+      const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
       for (const [i, step] of workflow.steps.entries()) {
-        const kind = step.ask ? `ask  ${step.ask}` : `run  ${step.run}`;
+        const kind = step.ask
+          ? `ask    ${oneLine(step.ask)}`
+          : step.agent
+            ? `agent  ${step.provider ? `[${step.provider}] ` : ""}${oneLine(step.agent)}`
+            : `run    ${oneLine(step.run ?? "")}`;
+        const produce = step.produce
+          ? `  → ${(Array.isArray(step.produce) ? step.produce : [step.produce]).join(", ")}`
+          : "";
         const jump = step.on_fail ? `  ↩ on_fail → ${step.on_fail}` : "";
-        process.stdout.write(`  ${String(i + 1).padStart(2)}. ${step.id.padEnd(14)} ${kind}${jump}\n`);
+        process.stdout.write(
+          `  ${String(i + 1).padStart(2)}. ${step.id.padEnd(14)} ${kind}${produce}${jump}\n`,
+        );
       }
       process.stdout.write(`\n  ${path}\n`);
       return;

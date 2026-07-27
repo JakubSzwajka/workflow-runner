@@ -2,7 +2,7 @@
 
 Define a thread of work as YAML. Run it. Watch it.
 
-Status: **MVP works.** Shell steps only — the agent adapter is next.
+Status: **works.** Shell commands, agent prompts, and human gates.
 
 ```bash
 npm install && npm install -g .          # no build step; needs Node 22.18+
@@ -55,30 +55,37 @@ Full contract in [docs/journal.md](docs/journal.md).
 
 ## The format
 
-One noun. A step either **runs a command** or **asks a human**, and `on_fail` lets it jump back.
+One noun. A step does exactly one of three things — **runs a command**, **prompts an agent**,
+or **asks a human** — and `on_fail` lets it jump back.
 
 ```yaml
-name: demo
+name: release
 
 steps:
-  - id: prepare
-    run: echo "try" >> .demo/tries
+  - id: draft
+    agent: write the migration plan
+    produce: plan.md            # must exist afterwards, or the step failed
 
-  - id: check
-    run: test "$(wc -l < .demo/tries)" -ge 2
-    on_fail: prepare          # ← the backward jump
+  - id: critique
+    agent: find blocking problems. exit 1 if any are blocking.
+    provider: codex             # overrides the default
+    produce: findings.md
+    on_fail: draft              # ← the backward jump
 
-  - id: review
-    ask: does that look right?
-    on_fail: prepare
+  - id: sign-off
+    ask: does the plan hold up?
+    on_fail: draft
 
-  - id: done
-    run: echo "shipped"
+  - id: apply
+    run: ./migrate.sh --commit
 ```
 
+That's the shape the tool exists for: **agent proposes, agent critiques, human decides** — with
+the loop enforced by the runner rather than by an instruction a model can drift past.
+
 Gates started as a separate concept and collapsed into steps once there was a runner to test
-the idea against — an `ask:` step *is* a human gate. Four fields: `id`, `run`, `ask`,
-`on_fail`.
+the idea against — an `ask:` step *is* a human gate. Seven fields total: `id`, `run`, `agent`,
+`provider`, `ask`, `produce`, `on_fail`. Agent detail in [docs/agents.md](docs/agents.md).
 
 Fields get added when a workflow actually needs one, not in anticipation. The waiting list is
 in [docs/open-questions.md](docs/open-questions.md), and all of it is additive — asking for a
@@ -98,10 +105,11 @@ wf: invalid workflow:
 |---|---|
 | `src/schema.ts` | parse + validate. Pure functions, no I/O |
 | `src/journal.ts` | append, read, and replay events → state |
-| `src/shell.ts` | the one adapter |
-| `src/run.ts` | the executor loop |
+| `src/config.ts` | provider config — how `agent:` becomes a command |
+| `src/shell.ts` | process spawning |
+| `src/run.ts` | the executor loop, preamble, `produce:` assertion |
 | `src/report.ts` | events → HTML. **Imports nothing from the runner** |
-| `src/cli.ts` | argument parsing, five commands |
+| `src/cli.ts` | argument parsing, six commands |
 
 `replay()` is the only clever part. `wf run` on a fresh journal and `wf resume` on a
 half-finished one enter the identical loop — resuming isn't a feature, it's what happens when
@@ -152,17 +160,17 @@ Here a step is a headless one-shot invocation. When a gate is reached there is n
 running: the process writes `awaiting` to the journal and exits. Stopping isn't a behaviour
 the model complies with — it's the absence of a running process.
 
-Which makes it agent-agnostic almost for free (`claude -p`, `codex exec`, `npm test` — same
-shape, ~20 lines per adapter), and means the context wall rarely gets reached at all, since
-every step starts fresh. See [docs/prior-art.md](docs/prior-art.md) for what else was checked.
+Which makes it agent-agnostic almost for free — `claude -p`, `codex exec` and `npm test` are
+the same shape, so a provider is one line of config — and means the context wall rarely gets
+reached at all, since every step starts fresh. See [docs/prior-art.md](docs/prior-art.md) for
+what else was checked.
 
 ## What's next
 
-1. **`claude -p` as the second adapter.** Only then is there enough evidence to know what an
-   adapter interface should look like — designing one against a single implementation is
-   guesswork, so `shell.ts` stays deliberately un-abstracted.
-2. **Cache invalidation.** Edit a step's definition, resume, and the old result is silently
-   reused. See [docs/open-questions.md](docs/open-questions.md).
+1. **A loop ceiling (`max:`).** An `on_fail` cycle between two agents currently has none, which
+   is fine for shell commands and expensive for models.
+2. **Cache invalidation.** Edit a *finished* step's definition, resume, and the old result is
+   silently reused. See [docs/open-questions.md](docs/open-questions.md).
 
 ---
 
@@ -187,7 +195,6 @@ every step starts fresh. See [docs/prior-art.md](docs/prior-art.md) for what els
 - [docs/using-in-a-repo.md](docs/using-in-a-repo.md) — where workflows live, repo vs global
 - [docs/prior-art.md](docs/prior-art.md) — what already exists, and the gap that's left
 - [docs/open-questions.md](docs/open-questions.md) — what is settled, and what is deliberately not
-- [docs/format.md](docs/format.md) — the older, fuller format. Superseded; kept for the reasoning
 - [examples/](examples/) — one that runs, four design sketches
 - [skills/](skills/) — the Claude Code skill, and how it's symlinked in
 - [AGENTS.md](AGENTS.md) — routing map for agents working in this repo

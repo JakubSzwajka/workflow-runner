@@ -1,7 +1,10 @@
 # MVP
 
-**Status: built.** ~1,200 lines of TypeScript including tests, one runtime dependency
-(`yaml`), 28 tests, no build step — see [install.md](install.md).
+**Status: built, and since extended with [agent steps](agents.md).** TypeScript, one runtime
+dependency (`yaml`), 42 tests, no build step — see [install.md](install.md).
+
+This document records the *first* scope and why it was cut that way. What runs today is a
+superset: `agent:`, `provider:` and `produce:` were added once the shell mechanics held.
 
 The smallest thing that is **not just a shell script**. Two features earn the whole tool, and
 both need the journal:
@@ -82,12 +85,13 @@ fixture with no runner in the process at all.
 
 ## What it cuts
 
-`paths`, `produce`, `done_when`, `handoff`, `parallel`, loops with ceilings, retries, and the
-agent adapter. All additive.
+`paths`, `done_when`, `handoff`, `parallel`, loops with ceilings, retries, and — at first — the
+agent adapter. All additive, which is why `agent:` slotted in later without changing anything
+else.
 
-**Including the agent adapter.** MVP runs shell commands only. That isn't a limitation to
-apologise for: if the mechanics work with `test` and `echo`, they work with `claude -p`, and
-the whole suite runs in 250ms without an API call.
+**Cutting the agent adapter from v1 was the right call.** The mechanics got proven with `test`
+and `echo`; when `agent:` arrived it was a command built from config, down the same code path.
+The suite still runs in 250ms with no API call.
 
 Postponed fields produce a *named* error rather than "unknown field", so they don't creep back
 in one workflow at a time:
@@ -121,11 +125,10 @@ identical loop** — resuming isn't a feature, it's what happens when the journa
 
 ## What's next
 
-1. **`claude -p` as the second adapter.** Only now does `shell.ts` become `adapters/`, and only
-   now is there enough evidence to know what the interface should be.
-2. **Cache invalidation** — see [open-questions.md](open-questions.md). Editing a step
-   definition and resuming silently reuses the old result.
-3. **`handoff.md`** — inert until steps are agents.
+1. **A loop ceiling (`max:`)** — an `on_fail` cycle between agents has none.
+2. **Cache invalidation** — see [open-questions.md](open-questions.md). Editing a *finished*
+   step and resuming silently reuses the old result.
+3. **`handoff.md`** — still inert; one-shot steps mean the wall is rarely reached.
 
-The adapter **abstraction** stays undesigned on purpose. One implementation is not enough
-evidence to draw a seam.
+The adapter **abstraction** stayed undesigned, and that turned out right: `agent:` needed a
+config lookup and a preamble, not a plugin interface. `shell.ts` still just spawns a process.
