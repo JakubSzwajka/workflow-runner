@@ -49,7 +49,19 @@ Leaning toward hashing, but it needs a rule for what counts as a meaningful chan
 prose `do:` steps arriving alongside the agent adapter, "did this change meaningfully?" gets
 harder, not easier. Worth deciding *with* that work rather than before it.
 
-### B. Which format survives
+### B. Should `on_fail` be allowed to point forwards?
+
+`validate` accepts `on_fail` pointing at a *later* step. Confirmed by trying it.
+
+Usually that's a mistake — it silently skips the steps in between. But it isn't obviously
+always wrong: `on_fail: cleanup` pointing at a later cleanup step is a legitimate thing to
+want, and forbidding it would rule that out.
+
+Options: reject it; warn but allow; leave it and let the workflow author check. Currently the
+last one, with the caveat written into the skill. Worth deciding once there's a real workflow
+that wants a forward jump — or once one silently skips something and burns someone.
+
+### C. Which format survives
 
 MVP collapsed gates into steps and dropped `paths:`. The [older format](format.md) still reads
 better for the *design sketches* in `examples/` — `feature.yaml` and `incident.yaml` say more
@@ -59,7 +71,7 @@ Open: whether prose steps (`do:`) arriving with the agent adapter bring `gates:`
 them, or whether `ask:` genuinely covers it. Do not resolve this by rewriting the examples —
 resolve it by writing an agent workflow and seeing which shape it wants.
 
-### C. Publishing
+### D. Publishing
 
 **Local install is solved** — `npm install -g .` gives you a global `wf`, no build step, because
 Node 22.18+ strips types natively. See [install.md](install.md).

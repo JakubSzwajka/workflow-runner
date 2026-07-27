@@ -15,6 +15,13 @@ wf report                                # self-contained HTML from the journal
 More in [docs/install.md](docs/install.md). Without installing globally,
 `npm run wf -- <args>` does the same thing.
 
+There's also a Claude Code skill for authoring workflows — symlink it once and any repo on this
+machine can use it:
+
+```bash
+ln -sfn "$PWD/skills/workflow-runner" ~/.claude/skills/workflow-runner
+```
+
 ---
 
 ## The idea in one picture
@@ -162,4 +169,5 @@ every step starts fresh. See [docs/prior-art.md](docs/prior-art.md) for what els
 - [docs/open-questions.md](docs/open-questions.md) — what is settled, and what is deliberately not
 - [docs/format.md](docs/format.md) — the older, fuller format. Superseded; kept for the reasoning
 - [examples/](examples/) — one that runs, four design sketches
+- [skills/](skills/) — the Claude Code skill, and how it's symlinked in
 - [AGENTS.md](AGENTS.md) — routing map for agents working in this repo

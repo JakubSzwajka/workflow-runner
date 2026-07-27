@@ -49,10 +49,17 @@ docs/journal.md        run.jsonl event contract, run directory layout, resume se
 docs/prior-art.md      Goose, LangGraph, Temporal — what was checked and what gap is left
 docs/open-questions.md what is settled (with links) and what is deliberately not
 docs/format.md         the older, fuller format — superseded by mvp.md, see the note there
+docs/install.md        global install, and where runs/ end up
 src/                   schema, journal, shell, run, report, cli
 tests/                 node:test; fixtures/ holds hand-written journals
 examples/demo.yaml     the one that actually runs
+skills/                Claude Code skill, symlinked into ~/.claude/skills
 ```
+
+**If you change the CLI or the format, update `skills/workflow-runner/SKILL.md`.** It is
+symlinked into the global registry, so it is live on this machine the moment it is saved —
+a stale claim there misleads every session in every repo, not just this one. Verify claims
+against the real CLI before writing them down.
 
 Planned code layout (`schema/`, `runner/`, `journal/`, `adapters/`, `viewer/`, `cli/`) is in
 README. Do not create those directories until there is something real to put in them.
