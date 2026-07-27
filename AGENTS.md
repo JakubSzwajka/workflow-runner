@@ -7,8 +7,9 @@ this points at.
 
 | If you are... | Read |
 |---|---|
-| about to write code | [docs/mvp.md](docs/mvp.md) — the scope, the build order, and the trap |
-| new here | [VISION.md](VISION.md) — why this exists and what it refuses to be |
+| new here | [docs/what-is-this.md](docs/what-is-this.md) — what it is and what it makes possible |
+| about to write code | [docs/mvp.md](docs/mvp.md) — the scope, the code shape, and the trap |
+| after the what, wanting the why | [VISION.md](VISION.md) — the one claim, and what it refuses to be |
 | touching the format | [examples/](examples/) then [docs/format.md](docs/format.md) |
 | touching the runner, viewer, or CLI | [docs/journal.md](docs/journal.md) — the contract all three share |
 | about to make a design call | [docs/open-questions.md](docs/open-questions.md) — check *Settled* before reopening |
@@ -35,7 +36,8 @@ Shell steps only. The agent adapter is the next piece of work — see the end of
 README.md              what it is, what's different, how to run it
 VISION.md              why it exists, the one claim, principles, non-goals
 AGENTS.md              this file
-docs/mvp.md            what was built and what it deliberately cuts — start here
+docs/what-is-this.md   plain-language intro — start here
+docs/mvp.md            what was built and what it deliberately cuts
 docs/journal.md        run.jsonl event contract, run directory layout, resume semantics
 docs/prior-art.md      Goose, LangGraph, Temporal — what was checked and what gap is left
 docs/open-questions.md what is settled (with links) and what is deliberately not

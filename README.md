@@ -148,7 +148,8 @@ every step starts fresh. See [docs/prior-art.md](docs/prior-art.md) for what els
 
 ## Docs
 
-- [docs/mvp.md](docs/mvp.md) — **what to build first**, and what it deliberately cuts
+- [docs/what-is-this.md](docs/what-is-this.md) — **start here.** What it is, and what it makes possible
+- [docs/mvp.md](docs/mvp.md) — what got built, and what it deliberately cuts
 - [VISION.md](VISION.md) — why this exists, what it refuses to be
 - [docs/journal.md](docs/journal.md) — the event contract everything else builds against
 - [docs/format.md](docs/format.md) — the full format, field by field
