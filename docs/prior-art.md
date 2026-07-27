@@ -86,5 +86,5 @@ Nothing found does all four. Goose does the file. LangGraph does the pause. Temp
 journal. None of them do it as one small local tool that does not care whether a step is
 `claude -p`, `codex exec`, or `npm test`.
 
-That is a thin enough gap to be honest about: this is ~250 lines, and the value is as much in
-owning the format as in the machinery.
+That is a thin enough gap to be honest about: the machinery is small, and the value is as much
+in owning the format as in the machinery.

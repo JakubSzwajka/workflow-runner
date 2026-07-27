@@ -19,12 +19,12 @@ this points at.
 
 ## State of the repo
 
-Works. TypeScript, one runtime dependency (`yaml`), 55 tests, **no build step** — Node strips
-types natively.
+Works. TypeScript, one runtime dependency (`yaml`), **no build step** — Node strips types
+natively.
 
 ```bash
 npm install
-npm test          # node:test, ~250ms, no network
+npm test          # node:test, no network
 npm run typecheck
 npm run wf -- run examples/demo.yaml     # or `wf ...` after `npm install -g .`
 cd sandbox && wf run sdlc                # exercise agent steps for free
@@ -68,8 +68,8 @@ symlinked into the global registry, so it is live on this machine the moment it 
 a stale claim there misleads every session in every repo, not just this one. Verify claims
 against the real CLI before writing them down.
 
-`src/` is flat, nine files, on purpose. Do not introduce `adapters/` or `viewer/` directories
-until there is a second adapter or a second renderer to put in them.
+`src/` is flat on purpose. Do not introduce `adapters/` or `viewer/` directories until there is
+a second adapter or a second renderer to put in them.
 
 ## Conventions
 
