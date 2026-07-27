@@ -17,37 +17,17 @@ to be right; the point of cutting was that none of them are needed to run anythi
 | `on:` — trigger → path routing | `--path` covers one caller. Additive |
 | `skip_when:` on steps | needs a step that's actually noise often enough to matter |
 | `parallel:` fan-out | steps are sequential; nothing has needed otherwise yet |
-| `repeat_with:` / `max:` — loops | until a real loop runs, the ceiling is a guess |
+| `repeat_with:` — loops over a list | a backward `on_fail` covers every loop written so far |
 | `retries:` on steps | needs a step that actually flakes |
 | `by:` on gates | resolved differently — `run:`/`agent:`/`ask:` are the three kinds, no extra field needed |
 | `rounds:` on gates | needs a gate that wants more than one attempt |
-| Where workflow files conventionally live | `wf run ./path.yaml` needs no convention |
+| Named parameters (`--param k=v`) | `--intent` is one string and needs no substitution syntax. Additive |
 | Enforcement (hooks that block a commit) | needs evidence the tool is worth routing around |
 | Cross-project workflow sharing | not until the format has stopped moving |
-| What the second viewer is for | build-order step 5. Guessing about a journal nobody has used |
 
 ---
 
 ## Genuinely open
-
-### A. Cache invalidation on definition change
-
-Narrower than it first looked, now that there is a runner to check against.
-
-The workflow file is re-read from disk on every `resume`, so **editing a step that hasn't
-finished yet works correctly** — fix a broken command, `wf resume`, and the new command runs.
-That is the common case and it is fine.
-
-The gap is **steps that already finished.** Change one and resume, and the run carries on as
-though the old command's success still counts. Nothing warns you.
-
-Options: hash the step definition into `step.finished` and invalidate it and everything after
-on change; or `wf resume --from <step>`; or nothing, with `wf run` from scratch as the escape
-hatch.
-
-Leaning toward hashing, but it needs a rule for what counts as a meaningful change — and with
-prose `do:` steps arriving alongside the agent adapter, "did this change meaningfully?" gets
-harder, not easier. Worth deciding *with* that work rather than before it.
 
 ### B. Should `on_fail` be allowed to point forwards?
 
@@ -61,83 +41,6 @@ Options: reject it; warn but allow; leave it and let the workflow author check. 
 last one, with the caveat written into the skill. Worth deciding once there's a real workflow
 that wants a forward jump — or once one silently skips something and burns someone.
 
-### C. A ceiling on agent loops
-
-`on_fail` between two `agent:` steps loops with nothing stopping it. For shell commands that's
-fine — they fail fast and cost nothing. For models it is a way to spend real money while you
-are not watching.
-
-`max:` was postponed on the grounds that "until a real loop runs, the ceiling is a guess".
-A real loop now runs, so the guess is smaller: probably 3–5, and hitting it should **pause**
-the run (the same pause a human gate uses) rather than fail it, so you can look and decide.
-
-Undecided: whether the ceiling belongs on the step, on the workflow, or in config as a global
-default. Leaning per-step with a conservative global default, since a critique loop and a
-flaky-test retry want different numbers.
-
-### D. A dynamic intent at the start of a run
-
-Today a workflow's input is a file the author agreed on in advance — `sdlc.yaml` says "read
-TICKET.md", so you must write TICKET.md before running it. That makes every workflow specific to
-a situation rather than reusable across them.
-
-```bash
-wf run sdlc --intent "add per-tenant rate limiting, 429 at a configurable ceiling"
-```
-
-This is the difference between a workflow being *a script for this job* and *a process you run
-against any job*. Probably the highest-value thing left.
-
-**The part that needs care: it has to be in the journal.** `wf resume` runs in a new process
-with only the journal and the workflow file — an intent held anywhere else is lost the moment
-the run parks. So it belongs in `run.started`, which also gets it into `wf status` and the
-report header for free.
-
-Then it reaches steps the same way everything else does:
-
-- `$WF_INTENT` for `run:` steps
-- named in the preamble for `agent:` steps, since a model cannot be relied on to read the
-  environment
-
-Undecided: one free-text `--intent`, or named parameters (`--param ticket=… --param env=prod`)?
-Free text is obviously enough for the sdlc case and obviously not enough forever. Leaning
-`--intent` first, because a single string needs no substitution syntax in the YAML — and
-substitution syntax is the thing that turns a small format into a template language.
-
-Also undecided: whether a workflow can *require* an intent, and what happens when one is run
-without it.
-
-### E. `wf serve` — a local page over the journal
-
-`wf run` prints plain lines. Fine for a 0.3s shell step; thin for an agent step that takes
-twelve seconds and looks like nothing is happening.
-
-The first instinct was a TUI. **The better answer is a small HTTP server**, for a reason that is
-easy to miss: *most of the time you are looking at a run, it is parked, not running.* You are
-reading `plan.md`, skimming `critique.md`, deciding pass or fail. That is browsing, and a
-browser is much better at it than a terminal.
-
-It is also nearly free — `report.ts` already turns events into HTML, so a server is that plus
-`fs.watch` on the journal plus auto-refresh. `node:http` is stdlib, so **no new dependency**,
-versus a TUI framework that would drag React and a reconciler into a tool with one runtime dep.
-
-What it gets that a TUI can't:
-
-- click into `plan.md`, `critique.md`, or the raw `output.txt` of any attempt
-- all runs, not just the current one
-- watch a run started from another terminal
-- attempt 1 against attempt 2, side by side
-- it works while parked, which is the state you are usually in
-
-**The line not to cross by accident:** pass/fail buttons on the page. That makes the viewer a
-controller — it would write `gate.answered` — and the whole design rests on the viewer never
-executing. Read-only first; the page can show the `wf resume --pass` to paste. If that changes
-later it should be a decision, not something that drifts in because a button was convenient.
-
-This mostly dissolves the TUI question. `wf run` still deserves colour for the live tail, but
-that is a TTY check and ten lines, not a framework — **and colour must be off when stdout is
-not a TTY or `NO_COLOR` is set**, because the repo's own `check` workflow greps `wf` output.
-
 ### F. Publishing
 
 **Local install is solved** — `npm install -g .` gives you a global `wf`, no build step, because
@@ -149,10 +52,78 @@ that lives in your dotfiles. No rush — nothing about the current shape blocks 
 
 ---
 
+## Resolved, with the reasoning
+
+Four of these were open long enough to be worth recording *how* they closed, not just that
+they did.
+
+### A. Cache invalidation on definition change → **hash it, and refuse rather than guess**
+
+Each `step.finished` now records a `def` hash of the step's definition. On `resume`, a finished
+step whose definition no longer matches stops the run by name, and offers the two things you
+might have meant: `--from <step>` to redo it and everything after, or `--ignore-changes` to
+keep the result and carry on. Auto-invalidating was rejected: resuming would silently start
+paying for agent steps nobody asked to re-run.
+
+**The rule for "meaningful change"** turned out to be the easy part once the question was asked
+precisely: the hash covers `run`, `agent`, `provider`, `ask` and `produce` — what the step
+*does*. `on_fail` and `max` change the shape of the workflow around a step, not the work it
+already did, so editing them invalidates nothing. `id` is out too: renaming a step orphans its
+events, so it re-runs anyway.
+
+### C. A ceiling on agent loops → **`max:` per step, with a config default of 3**
+
+Hitting it **pauses** the run rather than failing it — the same pause a human gate uses — and
+the journal gets a `loop.ceiling` event saying which step ran out and at what. The escape hatch
+is the one the design already had: the workflow file is re-read on every resume, so raising
+`max:` and running `wf resume` carries on from where it stopped.
+
+Per-step with a global default, because a critique loop and a flaky-test retry want different
+numbers, and because the machine most likely to leave a loop running overnight is the one where
+nobody has written a config at all. Config is only consulted once a step is on its second
+attempt, so a workflow that never loops never reads it.
+
+### D. A dynamic intent at the start of a run → **one free-text `--intent`**
+
+Named parameters lost on the grounds that a single string needs no substitution syntax in the
+YAML — and substitution syntax is what turns a small format into a template language. It is in
+the postponed table above if a workflow ever genuinely needs two values.
+
+It lives in `run.started`, which is what makes it survive the process that supplied it, and it
+reaches steps the same way everything else does: `$WF_INTENT` for `run:` steps, spelled out in
+the preamble for `agent:` steps. `wf status`, the report header and the run list in `wf serve`
+got it for free.
+
+**A workflow can require one**: a top-level `intent:` whose value describes what is wanted.
+Presence makes `--intent` required, and the text is what you are told when you forget:
+
+```
+$ wf run sdlc
+wf: `sdlc` needs an intent — the change to make, in a sentence
+      wf run sdlc --intent "…"
+```
+
+One field doing both jobs, and it fails before spending anything.
+
+### E. `wf serve` → **built, and still read-only**
+
+A small HTTP server rather than a TUI, for the reason that was easy to miss: most of the time
+you are looking at a run it is parked, not running, and reading `plan.md` to decide pass or fail
+is browsing. The line not to cross held — there are no pass/fail buttons; the page shows the
+command to paste. If that ever changes it should be a decision, not a button that seemed
+convenient.
+
+---
+
 ## Settled
 
 | Question | Decision | Where |
 |---|---|---|
+| Cache invalidation on edit | Hash the definition into `step.finished`; refuse to resume, offer `--from` | [journal.md](journal.md#resume-replays-it-does-not-re-run) |
+| A ceiling on loops | `max:` per step, config default 3, hitting it parks the run | [agents.md](agents.md) |
+| A dynamic intent | One free-text `--intent`, in `run.started`; `intent:` makes it required | [agents.md](agents.md) |
+| A second viewer | `wf serve` — a local read-only page over the journal | [README](../README.md) |
+| Where workflow files live | `./.wf/workflows/` and `~/.wf/workflows/`, repo shadows global | [using-in-a-repo.md](using-in-a-repo.md) |
 | How agents attach | `agent:` + `provider:`, resolved through `~/.wf/config.yaml` | [agents.md](agents.md) |
 | How artifacts pass between steps | Files in the step's directory; later steps get **paths**, never values | [agents.md](agents.md) |
 | Proving an agent did the work | `produce:` as an assertion — exit 0 with a missing file is a failure | [agents.md](agents.md) |

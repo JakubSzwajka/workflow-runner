@@ -28,7 +28,14 @@ Fifteen seconds, no agent CLI needed, and it's the entire thesis.
 
 ## Then read sdlc.yaml
 
-A change from reading the ticket to opening the pull request:
+A change from a one-line intent to an open pull request:
+
+```bash
+wf run sdlc --intent "cap per-tenant request rate, 429 above the ceiling"
+```
+
+It declares `intent:`, so it refuses to start without one. That's what keeps it a *process*
+rather than a script for one ticket — no step names a particular change.
 
 ```
 orient → plan → critique → APPROVE-PLAN → implement ⇄ typecheck,test,lint → self-review → SHIP-IT → commit → pr
@@ -66,7 +73,7 @@ Where you put the gates *is* the design. These two disagree because the situatio
 ```bash
 cd sandbox
 touch .fail-critique     # make the critique loop fire
-wf run sdlc
+wf run sdlc --intent "add a per-tenant rate limit"
 ```
 
 Real control flow, no cost. That's how `sdlc.yaml` was verified — both loops, both gates,

@@ -122,7 +122,9 @@ Detail in [agents.md](agents.md).
 
 - **No parallelism.** Steps run in order, one at a time.
 - **No DAG.** A list with backward jumps, not a graph.
-- **No server, no daemon, no database.** A YAML file, a directory, a log.
+- **No daemon, no database.** A YAML file, a directory, a log. `wf serve` is a local page over
+  that log, started when you want to read a run and gone half an hour after you stop looking —
+  nothing runs between runs.
 - **No scheduling.** It runs when you run it.
 - **Not CI.** CI runs on a machine's schedule against a fixed pipeline. This runs on yours and
   expects to stop and wait for you.

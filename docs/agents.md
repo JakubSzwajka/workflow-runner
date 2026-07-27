@@ -87,6 +87,9 @@ output live and nobody will answer questions. If you need a decision you cannot 
 do not guess and do not ask — write what you know and exit with a non-zero status,
 explaining what is blocked. A later step or a human will pick it up.
 
+This run was started to: cut 2.4 — the per-tenant limits and the migration behind them
+Everything you do serves that.
+
 Write any files you produce into: /path/to/.wf/runs/<id>/steps/critique/1
 This step MUST leave this file there, or it counts as failed:
   - findings.md
@@ -106,6 +109,7 @@ Steps also get environment variables, for `run:` steps and any script the agent 
 
 | Variable | Meaning |
 |---|---|
+| `WF_INTENT` | what the run was started to do, from `--intent`. Empty when there wasn't one |
 | `WF_STEP_DIR` | this step's own directory — write output here |
 | `WF_PREV_DIRS` | colon-separated directories of earlier *successful* steps, oldest first |
 | `WF_RUN_DIR` | the run's root |
@@ -232,9 +236,64 @@ Real verification is a *step*, and the format already has two kinds:
   on_fail: draft
 ```
 
-An agent step in a loop with no ceiling can burn real money — `max:` is still
-[postponed](open-questions.md), so watch the first few runs of any loop you write rather than
-walking away from it.
+---
+
+## The ceiling on a loop
+
+Two agents can disagree for a long time, and every round costs money you are not watching. So
+every step has a ceiling on its attempts:
+
+```yaml
+- id: critique
+  agent: find blocking problems. exit 1 if any are blocking.
+  produce: findings.md
+  on_fail: draft
+  max: 3            # this step's own ceiling
+```
+
+Without `max:`, a step falls back to `max_attempts:` from config, which defaults to **3**:
+
+```yaml
+# ~/.wf/config.yaml
+max_attempts: 3
+```
+
+Hitting the ceiling **parks the run** — the same pause a human gate uses — rather than failing
+it. A loop that ran out is something to look at, not an error to report:
+
+```
+  ⏸  draft stopped after 3 attempts
+      raise `max:` on the step and `wf resume`, or start a fresh run
+```
+
+The workflow file is re-read on every resume, so raising `max:` and running `wf resume` really
+does carry on from where it stopped, with everything the earlier attempts wrote still on disk.
+
+Config is only consulted once a step is on its second attempt, so a workflow that never loops
+never reads it at all.
+
+---
+
+## The intent of a run
+
+An `agent:` step is told what the whole run is for, not just its own task:
+
+```bash
+wf run release --intent "cut 2.4 — the per-tenant limits and the migration behind them"
+```
+
+That sentence is spelled out in every preamble and handed to `run:` steps as `$WF_INTENT`. It
+is what lets one workflow serve any number of jobs instead of naming a particular one.
+
+A workflow can require it by declaring what it wants:
+
+```yaml
+name: release
+intent: what to release, in a sentence
+```
+
+Presence makes `--intent` required and the text is the error you get without one, so a run
+that would have had every agent guessing fails before it spends anything.
 
 ---
 

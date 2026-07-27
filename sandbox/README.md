@@ -6,8 +6,11 @@ A fake project for driving the CLI by hand. Nothing here is real: the agent is a
 ```bash
 cd sandbox
 wf list
-wf run sdlc
+wf run sdlc --intent "add a per-tenant rate limit"
 ```
+
+`sdlc` declares `intent:`, so it refuses to start without one — that refusal is itself worth
+watching once.
 
 ## Why it works without touching your setup
 
@@ -34,21 +37,28 @@ That last one is how you exercise a loop without editing a workflow:
 ```bash
 touch .fail-critique      # critique blocks once → plan runs again, reading critique.md
 touch .fail-self-review   # self-review blocks once → back to implement
-wf run sdlc
+wf run sdlc --intent "add a per-tenant rate limit"
 ```
 
 ## Things worth trying by hand
 
 ```bash
 # the whole loop, both gates
-touch .fail-critique && wf run sdlc
-wf status                                   # what it's waiting on, and what to read
+touch .fail-critique && wf run sdlc --intent "add a per-tenant rate limit"
+wf status                                   # the intent, what it's waiting on, what to read
 wf resume --fail "should be per-tenant"     # rejection reaches the replan verbatim
 wf resume --pass
 wf report && open .wf/runs/*/report.html
 
 # the pause really is a pause — kill the terminal here and come back tomorrow
-wf run sdlc                                 # parks at approve-plan, process exits
+wf run sdlc --intent "…"                    # parks at approve-plan, process exits
+
+# the ceiling: set `max: 1` on plan in .wf/workflows/sdlc.yaml, touch .fail-critique,
+# and the loop runs out instead of going round — the run parks, nothing is lost
+wf status                                   # says which step ran out, and at what
+
+# edit a step that already finished, then resume
+#   → refused by name, with `wf resume --from <step>` offered
 
 # a step that produces nothing
 #   edit fake-agent.sh to `exit 0` before it writes, then watch produce: catch it

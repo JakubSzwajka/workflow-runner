@@ -85,9 +85,9 @@ fixture with no runner in the process at all.
 
 ## What it cuts
 
-`paths`, `done_when`, `handoff`, `parallel`, loops with ceilings, retries, and — at first — the
-agent adapter. All additive, which is why `agent:` slotted in later without changing anything
-else.
+`paths`, `done_when`, `handoff`, `parallel`, retries, and — at first — the agent adapter and the
+loop ceiling. All additive, which is why `agent:`, `max:` and `--intent` each slotted in later
+without changing anything else.
 
 **Cutting the agent adapter from v1 was the right call.** The mechanics got proven with `test`
 and `echo`; when `agent:` arrived it was a command built from config, down the same code path.
@@ -114,7 +114,8 @@ src/journal.ts   append, read, and replay events → State
 src/shell.ts     process spawning
 src/run.ts       the executor loop
 src/report.ts    events → HTML. Imports nothing from the runner
-src/cli.ts       argument parsing, six commands
+src/serve.ts     a local page over the journal. Imports nothing from the runner either
+src/cli.ts       argument parsing, seven commands
 ```
 
 `replay()` is the only clever part, and it's ~50 lines: fold events forward, `step.finished`
@@ -126,10 +127,17 @@ identical loop** — resuming isn't a feature, it's what happens when the journa
 
 ## What's next
 
-1. **A loop ceiling (`max:`)** — an `on_fail` cycle between agents has none.
-2. **Cache invalidation** — see [open-questions.md](open-questions.md). Editing a *finished*
-   step and resuming silently reuses the old result.
+1. **Publishing** — a package name and a version policy. See
+   [open-questions.md](open-questions.md).
+2. **Whether `on_fail` may point forwards** — it can today, which is usually a mistake and
+   occasionally the point.
 3. **`handoff.md`** — still inert; one-shot steps mean the wall is rarely reached.
+
+The loop ceiling and cache invalidation that stood here are done: `max:` with a config default
+of 3, and a `def` hash on `step.finished` that makes `wf resume` refuse to carry on with a
+finished step whose definition has changed. Both were postponed on the grounds that resolving
+them later would be additive, and both were — no journal reader needed changing, and a workflow
+written before either still runs unedited.
 
 The adapter **abstraction** stayed undesigned, and that turned out right: `agent:` needed a
 config lookup and a preamble, not a plugin interface. `shell.ts` still just spawns a process.

@@ -86,8 +86,8 @@ until there is a second adapter or a second renderer to put in them.
   (no dark mode — it was rejected there twice), ink as the accent rather than a brand colour,
   colour only where it carries meaning, and mono only for true metadata like run ids, paths and
   durations — never for prose.
-- **The format stays small.** Seven fields: `id`, `run`, `agent`, `provider`, `ask`, `produce`,
-  `on_fail`. A new one needs a
+- **The format stays small.** Eight step fields: `id`, `run`, `agent`, `provider`, `ask`,
+  `produce`, `on_fail`, `max` — plus `name` and `intent` on the workflow. A new one needs a
   workflow that genuinely cannot be written without it, and an entry in
   `docs/open-questions.md`. Postponed fields belong in `POSTPONED` in `src/schema.ts` so they
   produce a named error rather than a confusing one.

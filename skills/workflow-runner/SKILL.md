@@ -34,6 +34,7 @@ A step does exactly one of three things: runs a command, prompts an agent, or as
 
 ```yaml
 name: release
+intent: what to release, in a sentence     # optional; declaring it requires --intent
 
 steps:
   - id: build
@@ -42,6 +43,7 @@ steps:
   - id: test
     run: npm test
     on_fail: build          # ← backward jump
+    max: 3                  # ← ceiling on that loop
 
   - id: notes
     agent: draft the release notes from the commits since the last tag
@@ -64,9 +66,27 @@ steps:
 | `ask` | a question for a human. The run pauses and the **process exits** |
 | `produce` | file(s) the step must leave in its own directory. Not valid on `ask:` |
 | `on_fail` | id of an **earlier** step to jump back to |
+| `max` | attempts this step gets before the run parks. Defaults to config's `max_attempts` (3) |
+
+On the workflow itself: `name`, and optionally `intent` — a description of what the run needs,
+whose presence makes `--intent "…"` required.
 
 One of `run` / `agent` / `ask` per step, never two. Steps are an ordered list — order is the
 flow.
+
+## The intent
+
+```bash
+wf run release --intent "cut 2.4 — the per-tenant limits and the migration behind them"
+```
+
+One sentence, given at the start, that every step is told: `$WF_INTENT` for `run:` steps, named
+in the preamble for `agent:` ones. It is what lets one workflow serve many jobs — write steps
+that say *what kind of work* to do and let the intent say *which work*.
+
+Declare `intent:` on any workflow whose steps would otherwise have to name a particular ticket,
+release or incident. The value is the sentence the user sees when they forget it, so write it
+as an instruction: `intent: the change to make, in a sentence`.
 
 ## Agent steps
 
@@ -112,8 +132,10 @@ why `produce:` is worth setting even on steps whose output only a human will rea
 paragraph in the prompt naming the rejecting step and pointing at what it wrote. A human's
 `--fail "reason"` reaches the agent verbatim, so reasons are worth writing properly.
 
-**Watch the first run of any agent loop.** `max:` doesn't exist yet, so an `on_fail` cycle
-between two agents has no ceiling.
+**Every agent loop has a ceiling.** A step gets `max:` attempts, falling back to config's
+`max_attempts` (3). Hitting it parks the run rather than failing it — read what the attempts
+produced, then either raise `max:` and `wf resume`, or start again knowing more. Set `max:`
+explicitly on loops you expect to be slow to converge; keep it low on expensive ones.
 
 **Providers** live in `~/.wf/config.yaml`, or `./.wf/config.yaml` for one project — the repo one
 shadows the global, same rule as workflows. `claude` and `codex` are built in; `provider:` on a
@@ -144,11 +166,14 @@ global, runs never are.
 wf list                       # what workflows exist here, repo and global
 wf validate <name|file>       # parse and check, no execution
 wf run <name|file>            # start
+wf run <name> --intent "…"    # start it against a particular job
 wf status                     # where is it stuck
 wf resume --pass              # answer the pending question, continue
 wf resume --fail "reason"     # answer it the other way → follows on_fail
 wf resume                     # after an error: retries the failed step
+wf resume --from <step>       # redo a finished step, and everything after it
 wf report                     # self-contained HTML
+wf serve                      # browse every run in this directory
 ```
 
 `status`, `resume` and `report` act on the most recent run **in the current directory**. You
@@ -239,8 +264,10 @@ threads get interrupted:
 - **`run:` executes from the directory you invoked `wf` in**, not from the workflow file's
   directory. Use paths relative to the project root. This is why a global workflow must not
   assume a project's tooling.
-- **The workflow file is re-read on every resume.** Editing a step that hasn't finished works.
-  Editing one that *already finished* does nothing — it stays done. Start a fresh run instead.
+- **The workflow file is re-read on every resume.** Editing a step that hasn't finished just
+  works. Editing one that *already finished* makes `wf resume` stop and name it — redo it with
+  `wf resume --from <step>`, or keep the old result with `wf resume --ignore-changes`. Changing
+  only `on_fail:` or `max:` doesn't count as a change.
 - **`ask:` cannot be combined with `run:`.** A question that follows a command is two steps.
 - **Steps are sequential.** No parallelism, at all.
 - **A `run:` containing `: ` breaks YAML.** `run: echo "FAILED: nope"` fails to parse with a
@@ -252,9 +279,9 @@ threads get interrupted:
 - **A step that runs `wf` creates a second run**, and bare `wf resume`/`status` take the *most
   recent* — which will be the inner one. Either name the run explicitly
   (`wf resume <run-id>`) or run the nested workflow from a temp directory.
-- **Postponed fields error by name.** `retries`, `gate`, `produce`, `done_when`, `do` and others
-  are recognised and rejected with an explanation, so don't work around them — they're
-  deliberately absent.
+- **Postponed fields error by name.** `retries`, `gate`, `done_when`, `do`, `repeat_with`,
+  `skip_when` and others are recognised and rejected with an explanation, so don't work around
+  them — they're deliberately absent.
 
 ## Reading a finished run
 

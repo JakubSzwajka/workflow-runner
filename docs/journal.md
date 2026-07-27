@@ -14,16 +14,15 @@ One JSON object per line. Every event carries its own context at the top level �
 no payload envelope.
 
 ```jsonl
-{"ts":"2026-07-26T14:32:01Z","seq":1,"run":"2026-07-26-1432-feature","type":"run.started","workflow":"feature","path":"full"}
-{"ts":"2026-07-26T14:32:01Z","seq":2,"run":"2026-07-26-1432-feature","type":"step.started","step":"orient","attempt":1}
-{"ts":"2026-07-26T14:35:40Z","seq":3,"run":"2026-07-26-1432-feature","type":"step.finished","step":"orient","attempt":1,"produced":["steps/orient/1/notes.md"],"ms":219000}
-{"ts":"2026-07-26T14:35:41Z","seq":4,"run":"2026-07-26-1432-feature","type":"step.started","step":"plan","attempt":1,"inputs":["steps/orient/1/notes.md"]}
-{"ts":"2026-07-26T14:48:12Z","seq":5,"run":"2026-07-26-1432-feature","type":"step.finished","step":"plan","attempt":1,"produced":["steps/plan/1/spec.md","steps/plan/1/tasks.md"],"ms":751000}
-{"ts":"2026-07-26T14:48:14Z","seq":6,"run":"2026-07-26-1432-feature","type":"gate.checked","gate":"critique","result":"fail","reason":"3 blocking problems in the plan"}
-{"ts":"2026-07-26T14:48:14Z","seq":7,"run":"2026-07-26-1432-feature","type":"step.started","step":"plan","attempt":2}
-{"ts":"2026-07-26T15:02:33Z","seq":8,"run":"2026-07-26-1432-feature","type":"gate.checked","gate":"critique","result":"pass"}
-{"ts":"2026-07-26T15:40:10Z","seq":10,"run":"2026-07-26-1432-feature","type":"gate.checked","gate":"human_approval","result":"awaiting"}
-{"ts":"2026-07-26T15:40:10Z","seq":11,"run":"2026-07-26-1432-feature","type":"run.paused","awaiting":"human_approval"}
+{"ts":"2026-07-26T14:32:01Z","seq":1,"run":"2026-07-26-1432-feature","type":"run.started","workflow":"feature","intent":"per-tenant rate limiting, 429 above the ceiling"}
+{"ts":"2026-07-26T14:32:01Z","seq":2,"run":"2026-07-26-1432-feature","type":"step.started","step":"orient","attempt":1,"kind":"agent"}
+{"ts":"2026-07-26T14:35:40Z","seq":3,"run":"2026-07-26-1432-feature","type":"step.finished","step":"orient","attempt":1,"ms":219000,"output":"steps/orient/1","def":"9f1c2ab77d40","produced":["steps/orient/1/notes.md"]}
+{"ts":"2026-07-26T14:35:41Z","seq":4,"run":"2026-07-26-1432-feature","type":"step.started","step":"plan","attempt":1,"kind":"agent"}
+{"ts":"2026-07-26T14:48:12Z","seq":5,"run":"2026-07-26-1432-feature","type":"step.finished","step":"plan","attempt":1,"ms":751000,"output":"steps/plan/1","def":"3d0e5b19aa82","produced":["steps/plan/1/spec.md"]}
+{"ts":"2026-07-26T14:48:14Z","seq":6,"run":"2026-07-26-1432-feature","type":"step.failed","step":"critique","attempt":1,"code":1,"output":"steps/critique/1","jump_to":"plan"}
+{"ts":"2026-07-26T14:48:14Z","seq":7,"run":"2026-07-26-1432-feature","type":"step.started","step":"plan","attempt":2,"kind":"agent"}
+{"ts":"2026-07-26T15:40:10Z","seq":10,"run":"2026-07-26-1432-feature","type":"gate.awaiting","step":"approve-plan","ask":"is this the right change?"}
+{"ts":"2026-07-26T15:40:10Z","seq":11,"run":"2026-07-26-1432-feature","type":"run.paused","awaiting":"approve-plan"}
 ```
 
 **Why flat.** You can read a run with your eyes and query it with `jq` one-liners. Adding a
@@ -53,20 +52,31 @@ Everything else is type-specific and lives at the top level.
 
 | Type | Fields | Written when |
 |---|---|---|
-| `run.started` | `workflow`, `path`, `cwd` | a run begins |
-| `run.paused` | `awaiting` | a blocking gate or an exhausted retry budget stops the run |
-| `run.resumed` | `replayed` (count of cached steps) | `wf resume` picks it back up |
+| `run.started` | `workflow`, `intent` | a run begins |
+| `run.paused` | `awaiting`: a step id \| `error` | a human gate, a failure, or a ceiling stops the run |
+| `run.resumed` | — | `wf resume` picks it back up |
+| `run.rewound` | `to`, `reason` | `wf resume --from <step>` sends the thread back |
 | `run.finished` | `result`: `completed` \| `halted` | last step done, or gave up |
-| `step.started` | `step`, `attempt`, `inputs` | a step is dispatched to an adapter |
-| `step.finished` | `step`, `attempt`, `produced`, `ms` | the step's `done_when` is satisfied |
-| `step.failed` | `step`, `attempt`, `error` | the step crashed or timed out |
-| `gate.checked` | `gate`, `result`: `pass`\|`fail`\|`awaiting`, `reason` | a gate was evaluated |
-| `note` | `text`, `source` | a human or agent annotated the run |
+| `step.started` | `step`, `attempt`, `kind` | a step is dispatched |
+| `step.finished` | `step`, `attempt`, `ms`, `output`, `produced`, `def` | it exited 0 **and** its `produce:` files exist |
+| `step.failed` | `step`, `attempt`, `code`, `missing`, `jump_to`, `error` | non-zero exit, or a missing `produce:` file |
+| `gate.awaiting` | `step`, `ask` | an `ask:` step is reached |
+| `gate.answered` | `step`, `result`: `pass`\|`fail`, `reason`, `jump_to`, `def` | `wf resume --pass` / `--fail` |
+| `loop.ceiling` | `step`, `attempts`, `max` | a loop ran out of attempts. Always followed by `run.paused` |
+| `note` | `text`, `source` | a human or the CLI annotated the run |
+
+Two fields carry more weight than their size suggests:
+
+- **`intent`** on `run.started` is what a run was asked to do. It lives here because `wf resume`
+  runs in a new process holding only the journal and the workflow file — an intent kept anywhere
+  else would be gone the moment the run parks.
+- **`def`** on `step.finished` is a hash of what the step was when it ran, so a later process can
+  notice that the workflow file has changed underneath a cached result.
 
 New event types are additive — a reader that doesn't recognize a `type` skips the line. That's
 the main thing the flat shape buys.
 
-Paths in `inputs` and `produced` are **relative to the run directory**. A run directory stays
+Paths in `output` and `produced` are **relative to the run directory**. A run directory stays
 movable and readable on its own.
 
 ---
@@ -76,12 +86,13 @@ movable and readable on its own.
 ```
 .wf/runs/2026-07-26-1432-feature/
 ├── run.jsonl              the journal — the truth
-├── handoff.md             written before the context wall, not after
+├── workflow.json          which file this run came from
 └── steps/
     ├── orient/
     │   └── 1/
-    │       ├── prompt.md     exactly what the adapter was given
-    │       ├── output.md     exactly what came back
+    │       ├── prompt.txt    exactly what the provider was given
+    │       ├── command.txt   exactly what was executed
+    │       ├── output.txt    exactly what came back
     │       └── notes.md      what `produce:` named
     └── plan/
         ├── 1/                first attempt — kept, not overwritten
@@ -90,27 +101,24 @@ movable and readable on its own.
 
 Attempts are always numbered directories, even when there's only one. Nothing is ever
 overwritten — a failed attempt is evidence, and the second-most useful thing to read after a
-run goes wrong. (A step gets a second attempt when its gate sends the thread back to it.)
+run goes wrong. (A step gets a second attempt when something sends the thread back to it.)
 
-`prompt.md` is there so you can answer "why did it do that?" without guessing.
+`prompt.txt` is there so you can answer "why did it do that?" without guessing.
 
 ---
 
 ## What a step receives
 
-A step gets its own `do` / `produce` / `done_when`, plus **paths** to what earlier steps
-produced. Not their contents.
-
-```json
-{"type":"step.started","step":"plan","attempt":1,"inputs":["steps/orient/1/notes.md"]}
-```
+A step gets its own fields, the run's intent, and **paths** to what earlier steps produced —
+not their contents. Paths travel through the environment (`WF_PREV_DIRS`, `WF_STEP_DIR`,
+`WF_INTENT`; see [agents.md](agents.md)) rather than through the journal, because a step needs
+absolute paths and the journal deliberately stores relative ones.
 
 The step reads what it decides it needs. This is the slowest option to hit the context wall —
 which matters, because surviving that wall is half the reason this tool exists — and it keeps
 steps honest about their dependencies: if a step never opens `notes.md`, it didn't need it.
 
-This only starts to matter with the agent adapter; a shell step ignores it. Worth writing down
-now because the `inputs` field has to exist in the journal either way.
+This matters most for `agent:` steps; a shell step is free to ignore all of it.
 
 ---
 
@@ -125,10 +133,26 @@ now because the `inputs` field has to exist in the journal either way.
 Edit step 4 and rerun: steps 1–3 are free. This is what makes iterating on a workflow
 bearable rather than expensive.
 
-**Caveat, stated plainly:** replay trusts the journal. If you edit step 2's definition and
-resume, step 2 stays cached with its old output. Invalidation-on-definition-change is a real
-problem and is [deliberately unsolved](open-questions.md) for now — `wf run` from scratch is
-the escape hatch.
+**Replay trusts the journal — so the journal records what it is trusting.** Each
+`step.finished` carries a `def` hash of the step's definition. Resume compares it against the
+workflow file on disk, and a finished step that no longer matches stops the run by name:
+
+```
+$ wf resume
+wf: `orient` has changed since it ran
+
+      redo it:   wf resume --from orient
+      keep it:   wf resume --ignore-changes
+```
+
+`--from` appends a `run.rewound` event, which is the same backward move `on_fail` makes — asked
+for rather than caused. Everything before the target stays cached; the target and everything
+after it run again as new attempts, in new directories, with the old ones still on disk.
+
+The hash covers what the step *does* — `run`, `agent`, `provider`, `ask`, `produce`. Editing
+`on_fail` or `max` changes the shape of the workflow around a step, not the work it already
+did, so it invalidates nothing. Journals written before `def` existed are never judged: a
+missing hash is silence, not a false alarm.
 
 ---
 
@@ -143,6 +167,9 @@ jq -r 'select(.type=="step.finished") | "\(.step)\t\(.ms/1000|floor)s"' .wf/runs
 
 # every gate decision, with reasons
 jq -r 'select(.type=="gate.answered") | "\(.step)\t\(.result)\t\(.reason // "")"' .wf/runs/*/run.jsonl
+
+# what was each run for?
+jq -r 'select(.type=="run.started") | "\(.run)\t\(.intent // "—")"' .wf/runs/*/run.jsonl
 
 # what failed, and how often
 jq -r 'select(.type=="step.failed") | .step' .wf/runs/*/run.jsonl | sort | uniq -c

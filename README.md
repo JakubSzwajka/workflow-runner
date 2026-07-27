@@ -60,6 +60,7 @@ or **asks a human** — and `on_fail` lets it jump back.
 
 ```yaml
 name: release
+intent: what to release, in a sentence     # declaring it makes --intent required
 
 steps:
   - id: draft
@@ -71,6 +72,7 @@ steps:
     provider: codex             # overrides the default
     produce: findings.md
     on_fail: draft              # ← the backward jump
+    max: 3                      # ← and the ceiling on it
 
   - id: sign-off
     ask: does the plan hold up?
@@ -84,8 +86,18 @@ That's the shape the tool exists for: **agent proposes, agent critiques, human d
 the loop enforced by the runner rather than by an instruction a model can drift past.
 
 Gates started as a separate concept and collapsed into steps once there was a runner to test
-the idea against — an `ask:` step *is* a human gate. Seven fields total: `id`, `run`, `agent`,
-`provider`, `ask`, `produce`, `on_fail`. Agent detail in [docs/agents.md](docs/agents.md).
+the idea against — an `ask:` step *is* a human gate. Eight fields on a step: `id`, `run`,
+`agent`, `provider`, `ask`, `produce`, `on_fail`, `max` — plus `name` and `intent` on the
+workflow. Agent detail in [docs/agents.md](docs/agents.md).
+
+`intent:` is what makes a workflow a *process* rather than a script for one job:
+
+```bash
+wf run release --intent "cut 2.4 — the per-tenant limits and the migration behind them"
+```
+
+The sentence goes into the first journal event, so it survives the process that supplied it. It
+reaches `run:` steps as `$WF_INTENT` and `agent:` steps by name in the preamble.
 
 Fields get added when a workflow actually needs one, not in anticipation. The waiting list is
 in [docs/open-questions.md](docs/open-questions.md), and all of it is additive — asking for a
@@ -123,9 +135,11 @@ the journal isn't empty.
 wf list                       what workflows exist here
 wf validate <name|file>       parse and check, no execution
 wf run <name|file>            start a run
+wf run <name> --intent "…"    start one against a particular job
 wf status                     where is it stuck
 wf resume --pass              answer the pending question
 wf resume --fail "reason"     answer it the other way
+wf resume --from <step>       redo a step, and everything after it
 wf report [--out file.html]   self-contained HTML
 wf serve [--port 7777]        browse every run in this directory
 wf serve --stop               stop the one serving here
@@ -136,6 +150,11 @@ and exits after 30 minutes with nobody watching (`--idle 0` to disable). Since t
 page polls while it's open, a server lives exactly as long as someone is looking at it.
 
 `resume`, `status` and `report` act on the most recent run when given no argument.
+
+Resume refuses to carry on when a *finished* step's definition has changed since it ran — it
+names the step and offers `--from <step>` to redo it, or `--ignore-changes` to keep the old
+result. Editing `on_fail:` or `max:` doesn't count: they change the shape around a step, not
+the work it already did.
 
 ## Where things live
 
@@ -175,10 +194,10 @@ what else was checked.
 
 ## What's next
 
-1. **A loop ceiling (`max:`).** An `on_fail` cycle between two agents currently has none, which
-   is fine for shell commands and expensive for models.
-2. **Cache invalidation.** Edit a *finished* step's definition, resume, and the old result is
-   silently reused. See [docs/open-questions.md](docs/open-questions.md).
+1. **Publishing.** Local install is solved; a package name and a version policy are not. See
+   [docs/open-questions.md](docs/open-questions.md).
+2. **Whether `on_fail` may point forwards.** It currently can, which is usually a mistake and
+   occasionally exactly what you want. Waiting for a real workflow to settle it.
 
 ---
 
