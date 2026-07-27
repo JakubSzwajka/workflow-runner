@@ -18,20 +18,22 @@ import { answer, execute, journalPath, latestRun, startRun, type RunContext } fr
 import { parse, ValidationError, type Workflow } from "./schema.ts";
 
 /**
- * The convention, so a repo doesn't have to invent one:
+ * One directory name, two scopes:
  *
- *   ./workflows/*.yaml       repo workflows. Committed, and visible on purpose —
- *                            these are documents people read, not config they ignore.
- *   ~/.wf/workflows/*.yaml   global workflows, available in every repo.
- *   ./.wf/runs/              generated. One hidden directory, one .gitignore line.
+ *   ./.wf/workflows/*.yaml    repo workflows. Committed.
+ *   ./.wf/runs/               this repo's runs. Gitignored.
+ *   ~/.wf/workflows/*.yaml    global workflows, available in every repo.
  *
  * A repo workflow shadows a global one with the same name, so a project can
  * override the machine-wide default without renaming anything.
  *
+ * Runs sit next to the definitions they came from rather than in a central
+ * store, which avoids having to identify "which repo is this" at all.
+ *
  * None of it is mandatory: `wf run ./any/path.yaml` still works, and a path
  * always wins over a name.
  */
-const REPO_DIRS = ["workflows", ".workflows"];
+const REPO_DIRS = [join(".wf", "workflows"), "workflows"];
 const GLOBAL_DIR = join(homedir(), ".wf", "workflows");
 const RUNS = join(".wf", "runs");
 
@@ -148,8 +150,8 @@ function main(argv: string[]): void {
             "",
             "  no workflows found",
             "",
-            "    ./workflows/*.yaml       for this repo",
-            `    ${GLOBAL_DIR}/*.yaml     for every repo`,
+            "    ./.wf/workflows/*.yaml   for this repo",
+            "    ~/.wf/workflows/*.yaml   for every repo",
             "",
             "  or run one by path:  wf run ./somewhere/thing.yaml",
             "",
@@ -273,10 +275,10 @@ function main(argv: string[]): void {
           "    wf report [--out file.html]   write a self-contained HTML page",
           "",
           "  Workflows are referred to by name and found in:",
-          "    ./workflows/*.yaml        this repo",
+          "    ./.wf/workflows/*.yaml    this repo",
           "    ~/.wf/workflows/*.yaml    every repo (a repo one shadows it)",
           "",
-          "  Any path works too. Runs go to ./.wf/runs/ — gitignore .wf/",
+          "  Any path works too. Runs go to ./.wf/runs/ — gitignore that line.",
           "",
         ].join("\n") + "\n",
       );

@@ -1,0 +1,23 @@
+# The repo's own pre-commit check — and a dogfood of the convention.
+#
+#   wf run check
+#
+# The `demo` step runs the demo in a temp directory on purpose. Running `wf`
+# inside a `wf` step would otherwise leave a second run in ./.wf/runs/, and a
+# bare `wf resume` takes the most recent one — which would be the inner run
+# rather than this one.
+
+name: check
+
+steps:
+  - id: typecheck
+    run: npm run typecheck
+
+  - id: test
+    run: npm test
+
+  - id: demo
+    run: repo=$PWD; d=$(mktemp -d); cp examples/demo.yaml "$d/"; cd "$d" && node "$repo/src/cli.ts" run demo.yaml
+
+  - id: looks-right
+    ask: did the demo jump back to prepare (attempt 2) and then park at review?

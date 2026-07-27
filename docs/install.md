@@ -60,12 +60,12 @@ npm run wf -- run examples/demo.yaml
         └── output.txt
 ```
 
-Add `.wf/` to each project's `.gitignore`.
+Add `.wf/runs/` to each project's `.gitignore` — definitions in `.wf/workflows/` get committed.
 
 `wf resume`, `wf status` and `wf report` with no argument act on the most recent run **in the
 current directory**. Two projects never see each other's runs.
 
-Workflow *files* are found in `./workflows/` and `~/.wf/workflows/` — see
+Workflow *files* are found in `./.wf/workflows/` and `~/.wf/workflows/` — see
 [using-in-a-repo.md](using-in-a-repo.md).
 
 ---

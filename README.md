@@ -121,17 +121,20 @@ wf report [--out file.html]   self-contained HTML
 
 `resume`, `status` and `report` act on the most recent run when given no argument.
 
-## Where workflows live
+## Where things live
+
+Two things get persisted — definitions and runs. One directory name, two scopes:
 
 ```
-./workflows/<name>.yaml        this repo — committed, read by humans
-~/.wf/workflows/<name>.yaml    global — available in every repo
-./.wf/runs/                    generated — add `.wf/` to .gitignore
+./.wf/workflows/<name>.yaml    this repo's definitions — committed
+./.wf/runs/                    this repo's runs — gitignore `.wf/runs/`
+~/.wf/workflows/<name>.yaml    global definitions — available in every repo
 ```
 
 `wf run release` finds it by name. A repo workflow **shadows** a global one, so a project can
 override the machine-wide default without renaming anything. Definitions can be global; runs
-never are — a global workflow still writes its journal into the repo you're standing in.
+never are — a global workflow still writes its journal into the repo you're standing in, which
+is why the tool never has to work out "which repo is this".
 
 Paths still work everywhere a name does. Details in
 [docs/using-in-a-repo.md](docs/using-in-a-repo.md).

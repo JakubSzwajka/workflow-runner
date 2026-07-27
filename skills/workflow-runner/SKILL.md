@@ -57,12 +57,12 @@ steps:
 
 A step has `run` **or** `ask`, never both. Steps are an ordered list — order is the flow.
 
-## Where workflows live
+## Where things live
 
 ```
-./workflows/<name>.yaml        this repo — committed, reviewed, the usual case
+./.wf/workflows/<name>.yaml    this repo — committed, reviewed, the usual case
+./.wf/runs/                    this repo's runs — add `.wf/runs/` to .gitignore
 ~/.wf/workflows/<name>.yaml    global — available in every repo
-./.wf/runs/                    generated. Add `.wf/` to .gitignore
 ```
 
 A repo workflow **shadows** a global one of the same name. Put project-specific things
@@ -93,8 +93,8 @@ A path still works anywhere a name does, and wins if it exists.
 
 Always `wf validate` a workflow you just wrote before running it.
 
-**When creating the first workflow in a repo:** make `workflows/`, and add `.wf/` to
-`.gitignore` — check it isn't already there first.
+**When creating the first workflow in a repo:** make `.wf/workflows/`, and add `.wf/runs/` to
+`.gitignore` — check it isn't already there first. Definitions get committed; runs don't.
 
 ## How to design one
 
@@ -178,6 +178,9 @@ threads get interrupted:
   Editing one that *already finished* does nothing — it stays done. Start a fresh run instead.
 - **`ask:` cannot be combined with `run:`.** A question that follows a command is two steps.
 - **Steps are sequential.** No parallelism, at all.
+- **A step that runs `wf` creates a second run**, and bare `wf resume`/`status` take the *most
+  recent* — which will be the inner one. Either name the run explicitly
+  (`wf resume <run-id>`) or run the nested workflow from a temp directory.
 - **Postponed fields error by name.** `retries`, `gate`, `produce`, `done_when`, `do` and others
   are recognised and rejected with an explanation, so don't work around them — they're
   deliberately absent.

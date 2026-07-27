@@ -4,7 +4,7 @@ build/
 *.log
 
 # Run output — journals and step directories, local by default
-.wf/
+.wf/runs/
 
 # Agent working artifacts
 scratchpad/
