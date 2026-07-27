@@ -185,8 +185,24 @@ export function runBody(events: Event[], prefix = ""): string {
   const rows = rowsFrom(events);
   const link = (p: string) => `${prefix}${p}`;
 
-  const fileLink = (path: string, label: string) =>
-    `<a href="${escape(link(path))}" data-file="${escape(link(path))}">${escape(label)}</a>`;
+  /**
+   * A prefix means a server is serving this, which is the same thing as saying
+   * a client script will run. A standalone report has neither, so it gets none
+   * of the markup that only means something with one — no expand target, and
+   * no `aria-expanded`, which on a report would promise a screen reader an
+   * expandable widget that can never expand.
+   */
+  const interactive = prefix !== "";
+
+  /**
+   * `expandable` marks the links that sit inside a step card, where the client
+   * script opens them in place. The ones in the notice have no card to expand
+   * into, so they stay plain and go to the drawer.
+   */
+  const fileLink = (path: string, label: string, expandable = false) =>
+    `<a href="${escape(link(path))}" data-file="${escape(link(path))}"${
+      expandable && interactive ? ` aria-expanded="false"` : ""
+    }>${escape(label)}</a>`;
 
   const items = rows
     .flatMap((r) => {
@@ -201,17 +217,21 @@ export function runBody(events: Event[], prefix = ""): string {
           ? `<div class="detail">waiting for a human</div>`
           : "";
       const files = [
-        ...(r.artifacts ?? []).map((a) => fileLink(a, a.split("/").pop() ?? a)),
-        ...(r.output ? [fileLink(`${r.output}/output.txt`, "output")] : []),
+        ...(r.artifacts ?? []).map((a) => fileLink(a, a.split("/").pop() ?? a, true)),
+        ...(r.output ? [fileLink(`${r.output}/output.txt`, "output", true)] : []),
       ];
-      const filesRow =
-        files.length > 0 ? `<div class="files">${files.join(`<span class="sep">·</span>`)}</div>` : "";
+      // Chips, not a run of underlined links: three artifacts on one step used
+      // to read as a single long blue sentence.
+      const filesRow = files.length > 0 ? `<div class="files">${files.join("")}</div>` : "";
+      // Where the client script renders a file in place. Empty and hidden in
+      // the served HTML, absent entirely from a report, which has no script.
+      const peek = files.length > 0 && interactive ? `\n          <div class="peek" hidden></div>` : "";
 
       const step = `      <li class="is-${r.status}">
         <span class="node ${r.status}">${MARKS[r.status]}</span>
         <div class="card">
           <div><span class="step-id">${escape(r.step)}</span>${tags}${detail}${filesRow}</div>
-          <span class="dur">${dur}</span>
+          <span class="dur">${dur}</span>${peek}
         </div>
       </li>`;
 
@@ -238,9 +258,9 @@ export function runBody(events: Event[], prefix = ""): string {
   const artifacts = artifactsFrom(events);
   const toRead =
     artifacts.length > 0
-      ? `<div class="files">Worth reading first: ${artifacts
+      ? `<div class="files"><span class="lbl">Worth reading first:</span>${artifacts
           .map((a) => fileLink(a.path, a.path.split("/").pop() ?? a.path))
-          .join(`<span class="sep">·</span>`)}</div>`
+          .join("")}</div>`
       : "";
 
   // A ceiling is an error pause, but not one you fix by fixing a command.
@@ -257,9 +277,15 @@ export function runBody(events: Event[], prefix = ""): string {
 
   const intent = s.intent ? `\n    <div class="run-intent">${escape(s.intent)}</div>` : "";
 
+  // `sep`, not `dot` — a `.dot` is now the status marker in the run list, and
+  // a decorative middot sharing that class rendered as a coloured circle.
+  const meta = [escape(s.runId), seconds(s.ms), `${rows.length} step${rows.length === 1 ? "" : "s"}`].join(
+    `<span class="sep">·</span>`,
+  );
+
   return `  <div class="run-head">
     <h1>${escape(s.workflow)} <span class="badge ${s.status}">${s.status}</span></h1>
-    <div class="run-meta">${escape(s.runId)} · ${seconds(s.ms)} · ${rows.length} step${rows.length === 1 ? "" : "s"}</div>${intent}
+    <div class="run-meta">${meta}</div>${intent}
   </div>
   ${notice}
   <ol class="steps">
@@ -279,7 +305,7 @@ export function report(events: Event[]): string {
 <title>${escape(s.workflow)} — ${escape(s.runId)}</title>
 <style>${TOKENS}${RUN_STYLES}
 main{max-width:52rem;margin:0 auto;padding:3rem 1.5rem}
-footer{margin-top:2.5rem;color:var(--subtle);font-size:.78rem;border-top:1px solid var(--border);padding-top:1rem}
+footer{margin-top:2.5rem;color:var(--muted);font-size:.78rem;border-top:1px solid var(--border);padding-top:1rem}
 </style>
 </head>
 <body>

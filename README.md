@@ -120,10 +120,30 @@ wf: invalid workflow:
 | `src/config.ts` | provider config — how `agent:` becomes a command |
 | `src/shell.ts` | process spawning |
 | `src/run.ts` | the executor loop, preamble, `produce:` assertion |
-| `src/theme.ts` | design tokens, borrowed from the `teams` visual language |
+| `src/theme.ts` | the seam onto `ui/` — what a standalone report needs, and nothing more |
+| `src/ui/` | markup, styles and the client script for the served page |
 | `src/report.ts` | events → HTML. **Imports nothing from the runner** |
-| `src/serve.ts` | a local page over the journal. Also imports nothing from the runner |
+| `src/serve.ts` | routing and the filesystem. Also imports nothing from the runner |
 | `src/cli.ts` | argument parsing, seven commands |
+
+Inside `src/ui/`, the split that matters is which of the two viewers a file is for.
+`styles/base.ts` and `styles/timeline.ts` are shared, so `wf report` ships them inline;
+everything else — the rail, the drawer, the inline preview, the client script — belongs to
+`wf serve` alone. A report gets no script and no external reference at all, which
+`tests/report.test.ts` enforces rather than trusts.
+
+The second split is **utilities lay things out, hand-written rules make widgets.** Tailwind
+does the chrome — bars, gutters, the column split — from classes in the markup. The timeline,
+the run list and the drawer stay in `styles/`, because they are repeated things with states,
+and two of them are shared with a report that never sees a utility.
+
+```bash
+npm run styles        # after editing any markup or src/ui/styles/app.css
+```
+
+That compiles `src/ui/styles/app.css` into `src/ui/styles.gen.css`, which is **committed** —
+that is what keeps `npm install -g .` working with no build step. `npm test` fails if the
+committed file is stale, so forgetting is loud rather than silent.
 
 `replay()` is the only clever part. `wf run` on a fresh journal and `wf resume` on a
 half-finished one enter the identical loop — resuming isn't a feature, it's what happens when

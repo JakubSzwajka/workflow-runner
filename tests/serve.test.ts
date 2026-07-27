@@ -102,8 +102,22 @@ test("the page never offers to answer a gate", async () => {
   assert.ok(!/method\s*:\s*["']POST/i.test(res.body), "no POST from the page");
   assert.ok(!/method=["']post/i.test(res.body), "no POST form");
 
+  // Every button on the page, by name. The list is spelled out rather than
+  // counted so that adding one is a decision someone had to write down: each
+  // of these shows or hides something already rendered, and none of them talk
+  // to the server.
   const buttons = [...res.body.matchAll(/<button[^>]*id="([^"]*)"/g)].map((m) => m[1]);
-  assert.deepEqual(buttons, ["drawer-close"], "the only button closes the drawer");
+  assert.deepEqual(buttons.sort(), ["drawer-close", "rail-toggle"], "view controls only");
+});
+
+test("nothing on the page can write", async () => {
+  // The client script is the other half of the same rule: it may GET the
+  // fragments it renders, and nothing else.
+  const res = await get(`/run/${runId}`);
+  const script = /<script>([\s\S]*?)<\/script>/.exec(res.body)?.[1] ?? "";
+  assert.notEqual(script, "", "there is a client script to check");
+  assert.ok(!/method\s*:/i.test(script), "no fetch ever names a method — GET only");
+  assert.ok(!/\b(XMLHttpRequest|sendBeacon|WebSocket)\b/.test(script), "one way to talk to the server");
 });
 
 test("markdown artifacts are rendered, raw output is not", async () => {

@@ -34,6 +34,19 @@ test("renders a finished run from the journal alone", () => {
   assert.ok(!/https?:\/\//i.test(html), "no external references");
 });
 
+test("a report promises nothing it cannot do", () => {
+  // The server's page grows affordances — files expand in place, a drawer
+  // slides in — and all of them need the client script. A report has no
+  // script, so shipping their markup would be a lie: an empty container that
+  // never fills, and an `aria-expanded` telling a screen reader about a widget
+  // that cannot expand. Same renderer, so this is easy to reintroduce.
+  const html = report(fixture("finished-run.jsonl"));
+
+  assert.ok(!/class="peek"/.test(html), "no expand target without a script to fill it");
+  assert.ok(!/aria-expanded/.test(html), "nothing claims to be expandable");
+  assert.match(html, /data-file=/, "the links themselves still work — they just navigate");
+});
+
 test("shows a paused run as waiting, with how to answer it", () => {
   const html = report(fixture("paused-run.jsonl"));
   assert.match(html, /badge paused/);

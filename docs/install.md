@@ -3,6 +3,11 @@
 **No build step.** Node 22.18+ strips TypeScript types natively, so `wf` runs the `.ts`
 sources directly. One runtime dependency (`yaml`).
 
+The one piece of build output in the repo is `src/ui/styles.gen.css`, the compiled Tailwind
+stylesheet for `wf serve`. It is committed precisely so that installing stays build-free —
+nobody cloning this has to compile anything. It only matters if you *edit* the interface; see
+[the styles note](#editing-the-interface) below.
+
 ---
 
 ## Globally, from a local clone
@@ -32,6 +37,21 @@ npm link      # symlinks instead of copying — edits take effect immediately
 ```
 
 `npm unlink -g workflow-runner` to undo either.
+
+### Editing the interface
+
+Markup and styles for `wf serve` live in `src/ui/`. Utility classes in the markup are compiled
+by Tailwind into a committed stylesheet, so after changing either:
+
+```bash
+npm run styles          # or npm run styles:watch while iterating
+```
+
+Commit `src/ui/styles.gen.css` along with your change. `npm test` recompiles and compares, so
+a stale stylesheet fails the suite instead of quietly dropping a rule from the page.
+
+Nothing here affects `wf report`, which has no utilities, no script and no external
+references — a property `tests/report.test.ts` asserts.
 
 ---
 

@@ -1,0 +1,47 @@
+/*
+ * The Tailwind entry point. Compiled by `npm run styles` into styles.gen.css,
+ * which is committed — see ui/tailwind.ts for why that file is checked in and
+ * what happens when it is missing.
+ *
+ * Preflight is deliberately not imported. `styles/base.ts` already resets what
+ * needs resetting, at the same specificity preflight would use, and the two
+ * would only argue about `a` and `body`. Utilities and the theme are all this
+ * needs to be useful.
+ */
+@import "tailwindcss/theme.css";
+@import "tailwindcss/utilities.css";
+
+/* Where to look for class names. The markup lives in template literals inside
+   .ts files, which Tailwind is happy with — it scans text, not syntax. */
+@source "../../**/*.ts";
+
+@theme {
+  /* The palette by reference, never by value: `styles/base.ts` declares these
+     custom properties and stays the only place a colour is written down, so
+     `bg-surface` and `background:var(--surface)` cannot drift apart. */
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-sunk: var(--sunk);
+  --color-rail: var(--rail);
+  --color-ink: var(--ink);
+  --color-fg: var(--fg);
+  --color-muted: var(--muted);
+  --color-line: var(--border);
+  --color-line-strong: var(--border-strong);
+  --color-link: var(--link);
+  --color-ok: var(--ok);
+  --color-warn: var(--warn);
+  --color-bad: var(--bad);
+
+  --font-sans: var(--sans);
+  --font-mono: var(--mono);
+
+  /* Not `--radius-sm`: that name already exists in base.ts, and @theme would
+     emit `--radius-sm: var(--radius-sm)` — a variable defined as itself. */
+  --radius-card: var(--radius);
+  --radius-chip: var(--radius-sm);
+
+  /* One breakpoint. Below it the rail is a panel you pull open, above it a
+     column. Markup is written narrow-first, so `wide:` is the desktop case. */
+  --breakpoint-wide: 900px;
+}

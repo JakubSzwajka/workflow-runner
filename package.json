@@ -19,13 +19,17 @@
   "scripts": {
     "wf": "node src/cli.ts",
     "test": "node --test tests/*.test.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "styles": "tailwindcss -i src/ui/styles/app.css -o src/ui/styles.gen.css --minify",
+    "styles:watch": "tailwindcss -i src/ui/styles/app.css -o src/ui/styles.gen.css --watch"
   },
   "dependencies": {
     "yaml": "^2.6.1"
   },
   "devDependencies": {
+    "@tailwindcss/cli": "^4.3.3",
     "@types/node": "^22.10.2",
+    "tailwindcss": "^4.3.3",
     "typescript": "^5.7.2"
   }
 }

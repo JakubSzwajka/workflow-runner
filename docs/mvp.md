@@ -114,7 +114,8 @@ src/journal.ts   append, read, and replay events → State
 src/shell.ts     process spawning
 src/run.ts       the executor loop
 src/report.ts    events → HTML. Imports nothing from the runner
-src/serve.ts     a local page over the journal. Imports nothing from the runner either
+src/serve.ts     routing over the journal. Imports nothing from the runner either
+src/ui/          markup, styles and the client script for the served page
 src/cli.ts       argument parsing, seven commands
 ```
 
