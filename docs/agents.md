@@ -78,12 +78,51 @@ Steps also get environment variables, for `run:` steps and any script the agent 
 | Variable | Meaning |
 |---|---|
 | `WF_STEP_DIR` | this step's own directory — write output here |
-| `WF_PREV_DIRS` | colon-separated directories of earlier steps, oldest first |
+| `WF_PREV_DIRS` | colon-separated directories of earlier *successful* steps, oldest first |
 | `WF_RUN_DIR` | the run's root |
+| `WF_RETRY_FROM` | on a retry: the step that sent us back. Empty otherwise |
+| `WF_RETRY_DIR` | on a retry: that step's directory — where its findings are |
+| `WF_RETRY_REASON` | on a retry: why, in one line |
 
 `WF_PREV_DIRS` holds the **latest attempt per step**. After a backward jump the superseded
 attempt is still on disk as evidence, but it isn't offered to the next step — otherwise an
 agent will happily read a stale file.
+
+---
+
+## What a retried step is told
+
+This is the part that makes a loop worth having.
+
+When `on_fail` sends the thread back, the step it lands on is running *again for a reason* —
+and that reason lives in the step that rejected it. But that step **failed**, so its directory
+is deliberately absent from `WF_PREV_DIRS`. Without something else, the redraft would be blind:
+same prompt, same inputs, no idea what was wrong. A loop that costs twice as much and learns
+nothing.
+
+So a retried step gets the rejection spelled out, in its prompt as well as its environment:
+
+```
+This is attempt 2. A previous attempt was rejected by step "critique" because it exited 1.
+What that step wrote is in: /path/.wf/runs/<id>/steps/critique/1
+Read it first and address it specifically. Do not simply repeat your previous attempt.
+```
+
+Which is why `produce: findings.md` on a critique step matters: **write the findings, then exit
+non-zero.** The file survives in the failed attempt's directory and becomes the next draft's
+input. A critic that only exits 1 tells the redraft nothing.
+
+A human rejection travels the same way — `wf resume --fail "missing the rollback section"`
+reaches the agent verbatim:
+
+```
+This is attempt 2. A previous attempt was rejected by step "sign-off" because missing the
+rollback section. Address that specifically. Do not simply repeat your previous attempt.
+```
+
+The two channels stay separate on purpose: `WF_PREV_DIRS` is *what earlier steps produced*,
+`WF_RETRY_DIR` is *why you are here again*. Merging them would let a stale draft and a live
+critique look alike.
 
 ---
 

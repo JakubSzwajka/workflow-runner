@@ -90,6 +90,11 @@ Full detail in `docs/agents.md`. What matters when authoring:
 model's doesn't — it will exit 0 having done nothing. `produce:` turns that into a failure the
 workflow can route.
 
+**A critique step must write its findings *before* exiting non-zero.** That file is what the
+retried step reads — `wf` hands it over as `$WF_RETRY_DIR` and names it in the prompt. A critic
+that only exits 1 leaves the redraft blind, and you pay for the same mistake twice. Phrase it
+explicitly: *"write the blocking problems to findings.md, then exit 1 if there are any"*.
+
 **Tell the agent to exit non-zero when blocked.** The preamble already says nobody will answer
 questions, but say it again in the prompt where it matters: *"exit 1 if any are blocking"*
 converts judgment into control flow.
@@ -97,6 +102,10 @@ converts judgment into control flow.
 **Artifacts are files, never values.** Steps pass nothing to each other. An agent writes into
 `$WF_STEP_DIR` and reads earlier output from `$WF_PREV_DIRS` (latest attempt per step, oldest
 first). Write prompts that say *which file* to produce and *what to look for* in prior ones.
+
+**A retried step is told why.** `$WF_RETRY_FROM`, `$WF_RETRY_DIR` and `$WF_RETRY_REASON`, plus a
+paragraph in the prompt naming the rejecting step and pointing at what it wrote. A human's
+`--fail "reason"` reaches the agent verbatim, so reasons are worth writing properly.
 
 **Watch the first run of any agent loop.** `max:` doesn't exist yet, so an `on_fail` cycle
 between two agents has no ceiling.

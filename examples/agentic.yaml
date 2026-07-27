@@ -15,9 +15,10 @@ steps:
 
   - id: critique
     agent: >
-      Read plan.md from the previous step's directory. Find blocking problems —
+      Read plan.md from the previous step directory ($WF_PREV_DIRS). Find blocking problems —
       missing rollback, unsafe ordering, anything that would lose data.
-      Write them to findings.md. Exit 1 if any are blocking.
+      Write them to findings.md FIRST, then exit 1 if any are blocking — that file is
+      what the redraft will read.
     produce: findings.md
     on_fail: draft          # ← back around the loop
 

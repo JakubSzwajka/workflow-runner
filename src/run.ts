@@ -84,16 +84,79 @@ function priorDirs(ctx: RunContext, events: Event[]): string[] {
   return [...latest.values()];
 }
 
+export type Retry = {
+  /** Id of the step that sent us back here. */
+  from: string;
+  /** That step's directory — whatever it produced explaining the rejection. */
+  dir?: string;
+  /** Why, in one line. */
+  reason: string;
+};
+
+/**
+ * Why this step is running again.
+ *
+ * Without this a retry is blind: the redraft cannot see the critique that
+ * rejected it, because the critique *failed* and failed steps are not in
+ * `priorDirs`. A loop where the second attempt knows nothing about the first
+ * is just a loop that costs twice as much.
+ */
+function retryContext(ctx: RunContext, step: Step, events: Event[]): Retry | undefined {
+  for (let i = events.length - 1; i >= 0; i--) {
+    const e = events[i];
+    if (!e) continue;
+
+    // A failing step jumped back to us.
+    if (e.type === "step.failed" && e.jump_to === step.id && typeof e.step === "string") {
+      const missing = Array.isArray(e.missing) ? (e.missing as string[]) : [];
+      const reason =
+        missing.length > 0
+          ? `it exited 0 but did not produce ${missing.join(", ")}`
+          : typeof e.error === "string"
+            ? e.error
+            : `it exited ${e.code}`;
+      return {
+        from: e.step,
+        dir: typeof e.output === "string" ? join(ctx.dir, e.output) : undefined,
+        reason,
+      };
+    }
+
+    // A human rejected a gate whose on_fail points at us.
+    if (e.type === "gate.answered" && e.result === "fail" && typeof e.step === "string") {
+      const answered = ctx.workflow.steps[indexOf(ctx.workflow, e.step)];
+      if (answered?.on_fail === step.id) {
+        return {
+          from: e.step,
+          reason: typeof e.reason === "string" && e.reason.trim() !== "" ? e.reason : "a human rejected it",
+        };
+      }
+    }
+
+    // Anything that finished after the jump means we are past it.
+    if (e.type === "step.finished" && e.step === step.id) return undefined;
+  }
+  return undefined;
+}
+
 /**
  * What every step is told about its surroundings. `run:` steps are free to
  * ignore it; `agent:` steps get the same values spelled out in the prompt,
  * because a model cannot be relied on to read the environment.
  */
-function stepEnv(ctx: RunContext, dir: string, events: Event[]): Record<string, string> {
+function stepEnv(
+  ctx: RunContext,
+  dir: string,
+  events: Event[],
+  retry: Retry | undefined,
+): Record<string, string> {
   return {
     WF_RUN_DIR: ctx.dir,
     WF_STEP_DIR: dir,
     WF_PREV_DIRS: priorDirs(ctx, events).join(":"),
+    WF_RETRY_FROM: retry?.from ?? "",
+    WF_RETRY_DIR: retry?.dir ?? "",
+    WF_RETRY_REASON: retry?.reason ?? "",
   };
 }
 
@@ -104,7 +167,15 @@ function stepEnv(ctx: RunContext, dir: string, events: Event[]): Record<string, 
  * that hits a decision will stall or invent an answer; with it, the failure
  * becomes a non-zero exit, which the workflow can actually route with on_fail.
  */
-function preamble(ctx: RunContext, step: Step, index: number, dir: string, events: Event[]): string {
+function preamble(
+  ctx: RunContext,
+  step: Step,
+  index: number,
+  dir: string,
+  events: Event[],
+  attempt: number,
+  retry: Retry | undefined,
+): string {
   const files = produced(step);
   const prior = priorDirs(ctx, events);
   const lines = [
@@ -114,9 +185,26 @@ function preamble(ctx: RunContext, step: Step, index: number, dir: string, event
     "output live and nobody will answer questions. If you need a decision you cannot make,",
     "do not guess and do not ask — write what you know and exit with a non-zero status,",
     "explaining what is blocked. A later step or a human will pick it up.",
-    "",
-    `Write any files you produce into: ${dir}`,
   ];
+
+  // The most important thing a retried step can be told: what went wrong last
+  // time, and where to read the detail.
+  if (retry) {
+    lines.push(
+      "",
+      `This is attempt ${attempt}. A previous attempt was rejected by step "${retry.from}" because ${retry.reason}.`,
+    );
+    if (retry.dir) {
+      lines.push(
+        `What that step wrote is in: ${retry.dir}`,
+        "Read it first and address it specifically. Do not simply repeat your previous attempt.",
+      );
+    } else {
+      lines.push("Address that specifically. Do not simply repeat your previous attempt.");
+    }
+  }
+
+  lines.push("", `Write any files you produce into: ${dir}`);
   if (files.length > 0) {
     lines.push(
       `This step MUST leave ${files.length === 1 ? "this file" : "these files"} there, or it counts as failed:`,
@@ -171,13 +259,14 @@ export function execute(ctx: RunContext): Outcome {
 
     const attempt = attemptsOf(events, step.id) + 1;
     const dir = stepDir(ctx, step, attempt);
+    const retry = attempt > 1 ? retryContext(ctx, step, events) : undefined;
 
     // An `agent:` step is a `run:` step whose command comes from the provider
     // config and whose prompt carries the preamble. Everything after this is
     // identical for both.
     let command: string;
     if (step.agent) {
-      const prompt = preamble(ctx, step, state.cursor, dir, events) + step.agent;
+      const prompt = preamble(ctx, step, state.cursor, dir, events, attempt, retry) + step.agent;
       writeFileSync(join(dir, "prompt.txt"), `${prompt}\n`);
       try {
         command = commandFor(config(), step.provider, prompt);
@@ -197,7 +286,7 @@ export function execute(ctx: RunContext): Outcome {
     log(`  ▶  ${step.id}${attempt > 1 ? ` (attempt ${attempt})` : ""}  ${shown}`);
 
     const started = Date.now();
-    const result = exec(command, ctx.cwd, stepEnv(ctx, dir, events));
+    const result = exec(command, ctx.cwd, stepEnv(ctx, dir, events, retry));
     const ms = Date.now() - started;
     writeFileSync(join(dir, "output.txt"), result.output);
     if (result.output.trim() !== "") {
