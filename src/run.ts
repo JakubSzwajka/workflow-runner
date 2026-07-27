@@ -87,8 +87,16 @@ function priorDirs(ctx: RunContext, events: Event[]): string[] {
 export type Retry = {
   /** Id of the step that sent us back here. */
   from: string;
-  /** That step's directory — whatever it produced explaining the rejection. */
+  /** That step's directory. */
   dir?: string;
+  /**
+   * The files that step declared with `produce:` and actually wrote.
+   *
+   * A step directory also holds command.txt, output.txt and prompt.txt, which
+   * are this tool's plumbing and not something the author asked for. `produce:`
+   * already names what matters, so it does the narrowing — no second field.
+   */
+  artifacts: string[];
   /** Why, in one line. */
   reason: string;
 };
@@ -115,11 +123,15 @@ function retryContext(ctx: RunContext, step: Step, events: Event[]): Retry | und
           : typeof e.error === "string"
             ? e.error
             : `it exited ${e.code}`;
-      return {
-        from: e.step,
-        dir: typeof e.output === "string" ? join(ctx.dir, e.output) : undefined,
-        reason,
-      };
+      const dir = typeof e.output === "string" ? join(ctx.dir, e.output) : undefined;
+      // A failed step still wrote its findings — that is the point of writing
+      // them before exiting non-zero. Hand over the declared files, not the
+      // directory full of plumbing.
+      const failed = ctx.workflow.steps[indexOf(ctx.workflow, e.step)];
+      const artifacts = dir
+        ? produced(failed ?? { id: "" }).map((f) => join(dir, f)).filter((p) => existsSync(p))
+        : [];
+      return { from: e.step, dir, artifacts, reason };
     }
 
     // A human rejected a gate whose on_fail points at us.
@@ -128,6 +140,7 @@ function retryContext(ctx: RunContext, step: Step, events: Event[]): Retry | und
       if (answered?.on_fail === step.id) {
         return {
           from: e.step,
+          artifacts: [],
           reason: typeof e.reason === "string" && e.reason.trim() !== "" ? e.reason : "a human rejected it",
         };
       }
@@ -156,6 +169,7 @@ function stepEnv(
     WF_PREV_DIRS: priorDirs(ctx, events).join(":"),
     WF_RETRY_FROM: retry?.from ?? "",
     WF_RETRY_DIR: retry?.dir ?? "",
+    WF_RETRY_ARTIFACTS: (retry?.artifacts ?? []).join(":"),
     WF_RETRY_REASON: retry?.reason ?? "",
   };
 }
@@ -194,9 +208,17 @@ function preamble(
       "",
       `This is attempt ${attempt}. A previous attempt was rejected by step "${retry.from}" because ${retry.reason}.`,
     );
-    if (retry.dir) {
+    // Name the declared artifacts when there are any: pointing at a directory
+    // makes the agent sift plumbing, pointing at findings.md does not.
+    if (retry.artifacts.length > 0) {
       lines.push(
-        `What that step wrote is in: ${retry.dir}`,
+        "It wrote:",
+        ...retry.artifacts.map((a) => `  - ${a}`),
+        "Read that first and address it specifically. Do not simply repeat your previous attempt.",
+      );
+    } else if (retry.dir) {
+      lines.push(
+        `What that step left behind is in: ${retry.dir}`,
         "Read it first and address it specifically. Do not simply repeat your previous attempt.",
       );
     } else {

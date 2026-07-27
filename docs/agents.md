@@ -81,7 +81,8 @@ Steps also get environment variables, for `run:` steps and any script the agent 
 | `WF_PREV_DIRS` | colon-separated directories of earlier *successful* steps, oldest first |
 | `WF_RUN_DIR` | the run's root |
 | `WF_RETRY_FROM` | on a retry: the step that sent us back. Empty otherwise |
-| `WF_RETRY_DIR` | on a retry: that step's directory — where its findings are |
+| `WF_RETRY_ARTIFACTS` | on a retry: that step's `produce:` files, colon-separated |
+| `WF_RETRY_DIR` | on a retry: its whole directory, if you want the raw output too |
 | `WF_RETRY_REASON` | on a retry: why, in one line |
 
 A parked run lists its artifacts in `wf status`, so a human is told what to read before
@@ -107,9 +108,15 @@ So a retried step gets the rejection spelled out, in its prompt as well as its e
 
 ```
 This is attempt 2. A previous attempt was rejected by step "critique" because it exited 1.
-What that step wrote is in: /path/.wf/runs/<id>/steps/critique/1
-Read it first and address it specifically. Do not simply repeat your previous attempt.
+It wrote:
+  - /path/.wf/runs/<id>/steps/critique/1/findings.md
+Read that first and address it specifically. Do not simply repeat your previous attempt.
 ```
+
+It names the **file**, not the directory. A step directory also holds `command.txt`,
+`output.txt` and `prompt.txt` — this tool's plumbing, which nobody asked for. `produce:` already
+declares what matters, so it does the narrowing; there is no `artifacts:` field because there
+doesn't need to be one.
 
 Which is why `produce: findings.md` on a critique step matters: **write the findings, then exit
 non-zero.** The file survives in the failed attempt's directory and becomes the next draft's
@@ -124,7 +131,7 @@ rollback section. Address that specifically. Do not simply repeat your previous 
 ```
 
 The two channels stay separate on purpose: `WF_PREV_DIRS` is *what earlier steps produced*,
-`WF_RETRY_DIR` is *why you are here again*. Merging them would let a stale draft and a live
+`WF_RETRY_ARTIFACTS` is *why you are here again*. Merging them would let a stale draft and a live
 critique look alike.
 
 ---
@@ -137,13 +144,18 @@ different targets. Seeing that keeps the format from growing a separate mechanis
 | Handoff | to | why (runtime) | artifacts |
 |---|---|---|---|
 | **forward** | the next step | it succeeded | `produce:` files, via `WF_PREV_DIRS` |
-| **backward** | the `on_fail` target | exit code, or missing files | the failed step's dir, via `WF_RETRY_DIR` |
+| **backward** | the `on_fail` target | exit code, or missing files | its `produce:` files, via `WF_RETRY_ARTIFACTS` |
 | **to a human** | you | the `ask:` text | listed by `wf status`, linked by `wf report` |
 
 **`produce:` is the single declaration of what an artifact is.** It does four jobs — the
 existence assertion, the forward handoff, the backward handoff, and what a human is told to
-read — and there is deliberately no second field for "things to show" or "things to pass". One
-name, or the concepts drift apart.
+read. There is deliberately no second field for "things to show", "things to pass" or "things
+to hand back": one name, or the concepts drift apart.
+
+It's also what keeps a handoff from needing to be an object. The obvious next step would be
+`on_fail: {target: draft, artifacts: [findings.md]}` — but the narrowing is already declared, so
+`on_fail: draft` stays a string and the format doesn't double in size to say something it
+already knows.
 
 What *isn't* declared is the payload: which step rejected this, why, and what it wrote. That is
 only knowable at runtime, so it travels through the environment and the preamble rather than

@@ -108,7 +108,7 @@ first). Write prompts that say *which file* to produce and *what to look for* in
 far (latest attempt per step) and `wf report` links them. Nothing extra to declare — which is
 why `produce:` is worth setting even on steps whose output only a human will read.
 
-**A retried step is told why.** `$WF_RETRY_FROM`, `$WF_RETRY_DIR` and `$WF_RETRY_REASON`, plus a
+**A retried step is told why.** `$WF_RETRY_FROM`, `$WF_RETRY_ARTIFACTS` and `$WF_RETRY_REASON`, plus a
 paragraph in the prompt naming the rejecting step and pointing at what it wrote. A human's
 `--fail "reason"` reaches the agent verbatim, so reasons are worth writing properly.
 
