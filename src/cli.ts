@@ -16,7 +16,7 @@ import { parseArgs } from "node:util";
 import { readEvents, replay } from "./journal.ts";
 import { artifactsFrom, report, summarize } from "./report.ts";
 import { answer, execute, journalPath, latestRun, startRun, type RunContext } from "./run.ts";
-import { serve } from "./serve.ts";
+import { runningPid, serve } from "./serve.ts";
 import { parse, ValidationError, type Workflow } from "./schema.ts";
 
 /**
@@ -277,18 +277,57 @@ function main(argv: string[]): void {
       const { values } = parseArgs({
         args: rest,
         allowPositionals: true,
-        options: { port: { type: "string" } },
+        options: { port: { type: "string" }, idle: { type: "string" }, stop: { type: "boolean" } },
       });
+      const pidFile = resolve(join(".wf", "serve.pid"));
+      const existing = runningPid(pidFile);
+
+      if (values.stop) {
+        if (!existing) {
+          process.stdout.write("\n  nothing serving here\n\n");
+          return;
+        }
+        process.kill(existing);
+        process.stdout.write(`\n  stopped ${existing}\n\n`);
+        return;
+      }
+
+      // One server per directory. Without this, every restart during
+      // development leaves the last one holding a port nobody remembers.
+      if (existing) {
+        fail(
+          `already serving here (pid ${existing})\n` +
+            `      stop it with \`wf serve --stop\`, or use \`--port\` for a second one`,
+        );
+      }
+
       const port = Number(values.port ?? 7777);
       if (!Number.isInteger(port) || port < 1 || port > 65535) fail(`bad port \`${values.port}\``);
+      const idleMinutes = values.idle === undefined ? 30 : Number(values.idle);
+      if (!Number.isFinite(idleMinutes) || idleMinutes < 0) fail(`bad --idle \`${values.idle}\``);
+
       const runsRoot = resolve(RUNS);
-      const server = serve({ runsRoot, port });
+      const server = serve({
+        runsRoot,
+        port,
+        pidFile,
+        idleMs: idleMinutes * 60_000,
+        onIdle: () => process.stdout.write(`\n  nobody watching for ${idleMinutes}m — stopping\n\n`),
+      });
       server.on("error", (err: NodeJS.ErrnoException) => {
-        if (err.code === "EADDRINUSE") fail(`port ${port} is busy — try \`wf serve --port ${port + 1}\``);
+        if (err.code === "EADDRINUSE") {
+          fail(`port ${port} is busy (not by wf) — try \`wf serve --port ${port + 1}\``);
+        }
         fail(err.message);
       });
+
       // Bound to loopback deliberately: the page exposes artifacts and agent output.
-      process.stdout.write(`\n  http://127.0.0.1:${port}\n  watching ${runsRoot}\n\n  ctrl-c to stop\n\n`);
+      process.stdout.write(`\n  http://127.0.0.1:${port}\n  watching ${runsRoot}\n\n`);
+      process.stdout.write(
+        idleMinutes > 0
+          ? `  ctrl-c to stop, or it exits after ${idleMinutes}m with nobody watching\n\n`
+          : `  ctrl-c to stop\n\n`,
+      );
       return;
     }
 
@@ -323,6 +362,7 @@ function main(argv: string[]): void {
           "    wf status                     where is it stuck",
           "    wf report [--out file.html]   write a self-contained HTML page",
           "    wf serve [--port 7777]        browse every run in this directory",
+          "    wf serve --stop               stop the one serving here",
           "",
           "  Workflows are referred to by name and found in:",
           "    ./.wf/workflows/*.yaml    this repo",

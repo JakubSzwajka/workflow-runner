@@ -76,6 +76,9 @@ until there is a second adapter or a second renderer to put in them.
 - **`report.ts` and `serve.ts` must never import from the runner.** They take events and
   return strings. `tests/report.test.ts` enforces it against a hand-written fixture; if that
   test starts needing the runner, the design has broken — fix the design, not the test.
+- **The server cleans up after itself.** One per directory via `.wf/serve.pid`, and it exits
+  when nobody has polled for a while. Four orphaned servers accumulated in a single afternoon
+  before this existed — a long-lived process with no owner is a bug, not a feature.
 - **The server stays read-only.** No form, no button, no POST — `tests/serve.test.ts` asserts
   it. A page that answered a gate would make the viewer a controller, which is the one thing
   the architecture forbids. If that ever changes it needs an argument, not a convenience.

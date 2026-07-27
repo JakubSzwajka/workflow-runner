@@ -17,3 +17,6 @@ scratchpad/
 # sandbox scratch (the sandbox itself is committed)
 sandbox/.fail-*
 sandbox/.demo/
+
+# server pidfile
+**/.wf/serve.pid

@@ -128,7 +128,12 @@ wf resume --pass              answer the pending question
 wf resume --fail "reason"     answer it the other way
 wf report [--out file.html]   self-contained HTML
 wf serve [--port 7777]        browse every run in this directory
+wf serve --stop               stop the one serving here
 ```
+
+`wf serve` writes `.wf/serve.pid`, refuses to start twice in the same directory,
+and exits after 30 minutes with nobody watching (`--idle 0` to disable). Since the
+page polls while it's open, a server lives exactly as long as someone is looking at it.
 
 `resume`, `status` and `report` act on the most recent run when given no argument.
 

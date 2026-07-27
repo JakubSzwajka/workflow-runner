@@ -9,9 +9,18 @@
  * Styling follows the `teams` visual language (see theme.ts): warm light, ink as
  * the accent, colour only where it means something.
  */
-import { createReadStream, existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import {
+  createReadStream,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { extname, join, normalize, resolve, sep } from "node:path";
+import { dirname, extname, join, normalize, resolve, sep } from "node:path";
 import type { Event } from "./journal.ts";
 import { markdownToHtml } from "./markdown.ts";
 import { runBody, summarize, type Summary } from "./report.ts";
@@ -291,12 +300,66 @@ function safeJoin(root: string, rel: string): string | undefined {
   return target === root || target.startsWith(root + sep) ? target : undefined;
 }
 
-export type ServeOptions = { runsRoot: string; port: number; host?: string };
+/**
+ * Who, if anyone, is already serving here.
+ *
+ * A stale pidfile is common — a crash, a reboot, a `kill -9` — so the file
+ * alone proves nothing. `kill(pid, 0)` asks the OS whether the process exists
+ * without touching it, which is the only answer worth trusting.
+ */
+export function runningPid(pidFile: string): number | undefined {
+  if (!existsSync(pidFile)) return undefined;
+  const pid = Number(readFileSync(pidFile, "utf8").trim());
+  if (!Number.isInteger(pid) || pid <= 0) return undefined;
+  try {
+    process.kill(pid, 0);
+    return pid;
+  } catch {
+    return undefined; // dead: the file outlived the process
+  }
+}
+
+export type ServeOptions = {
+  runsRoot: string;
+  port: number;
+  host?: string;
+  /** Exit after this long with nobody looking. 0 disables. */
+  idleMs?: number;
+  pidFile?: string;
+  onIdle?: () => void;
+};
 
 export function serve(options: ServeOptions): ReturnType<typeof createServer> {
-  const { runsRoot, port, host = "127.0.0.1" } = options;
+  const { runsRoot, port, host = "127.0.0.1", idleMs = 0, pidFile, onIdle } = options;
+
+  /**
+   * Shut down when nobody is watching.
+   *
+   * The page polls every 1.5s, so an open tab keeps this alive indefinitely and
+   * a closed one stops the clock immediately. The server therefore lives
+   * exactly as long as someone is looking at it, which is the behaviour you
+   * want from something you start and forget.
+   */
+  let idleTimer: NodeJS.Timeout | undefined;
+  const touch = () => {
+    if (idleMs <= 0) return;
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => {
+      onIdle?.();
+      cleanup();
+      server.close(() => process.exit(0));
+    }, idleMs);
+    idleTimer.unref();
+  };
+
+  const cleanup = () => {
+    if (pidFile && existsSync(pidFile) && Number(readFileSync(pidFile, "utf8").trim()) === process.pid) {
+      rmSync(pidFile, { force: true });
+    }
+  };
 
   const server = createServer((req: IncomingMessage, res: ServerResponse) => {
+    touch();
     const url = new URL(req.url ?? "/", `http://${host}:${port}`);
     const path = url.pathname;
     const runs = listRuns(runsRoot);
@@ -388,6 +451,23 @@ export function serve(options: ServeOptions): ReturnType<typeof createServer> {
     res.end("not found");
   });
 
-  server.listen(port, host);
+  server.listen(port, host, () => {
+    if (pidFile) {
+      mkdirSync(dirname(pidFile), { recursive: true });
+      writeFileSync(pidFile, `${process.pid}\n`);
+    }
+    touch();
+  });
+
+  // Leaving a pidfile behind is how the next start gets confused, so remove it
+  // on every ordinary exit — including ctrl-c, which is how this usually ends.
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
+    process.once(signal, () => {
+      cleanup();
+      process.exit(0);
+    });
+  }
+  process.once("exit", cleanup);
+
   return server;
 }

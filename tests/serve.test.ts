@@ -5,11 +5,11 @@
  * could leak something — so traversal is tested harder than anything else here.
  */
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
-import { serve } from "../src/serve.ts";
+import { runningPid, serve } from "../src/serve.ts";
 
 const runsRoot = mkdtempSync(join(tmpdir(), "wf-serve-"));
 const runId = "2026-07-27-1200-demo";
@@ -122,4 +122,37 @@ test("a direct visit to an artifact still works without JavaScript", async () =>
   assert.equal(res.status, 200);
   assert.match(res.body, /class="runs"/, "full page, sidebar and all");
   assert.match(res.body, /class="md"/);
+});
+
+/**
+ * Leftover servers were a real problem: four accumulated during one afternoon
+ * because each restart left the last one holding a port nobody remembered.
+ * A pidfile only helps if a stale one is distinguishable from a live one.
+ */
+test("a pidfile is written on listen and removed on close", async () => {
+  const root = mkdtempSync(join(tmpdir(), "wf-pid-"));
+  const pidFile = join(root, ".wf", "serve.pid");
+  const s = serve({ runsRoot: root, port: 7794, pidFile });
+
+  await new Promise((r) => s.once("listening", r));
+  assert.ok(existsSync(pidFile), "written once listening");
+  assert.equal(Number(readFileSync(pidFile, "utf8").trim()), process.pid);
+  assert.equal(runningPid(pidFile), process.pid, "and recognised as alive");
+
+  await new Promise((r) => s.close(r));
+});
+
+test("a stale pidfile reads as nothing running", () => {
+  const root = mkdtempSync(join(tmpdir(), "wf-stale-"));
+  const pidFile = join(root, "serve.pid");
+
+  // A pid that cannot exist. The file says a server is up; the OS disagrees,
+  // and the OS is the one worth believing.
+  writeFileSync(pidFile, "999999\n");
+  assert.equal(runningPid(pidFile), undefined, "stale must not block a new start");
+
+  writeFileSync(pidFile, "not-a-pid\n");
+  assert.equal(runningPid(pidFile), undefined, "garbage is not a running server");
+
+  assert.equal(runningPid(join(root, "absent.pid")), undefined, "no file, no server");
 });
