@@ -110,8 +110,9 @@ the journal isn't empty.
 ## Commands
 
 ```bash
-wf validate <file.yaml>       parse and check, no execution
-wf run <file.yaml>            start a run
+wf list                       what workflows exist here
+wf validate <name|file>       parse and check, no execution
+wf run <name|file>            start a run
 wf status                     where is it stuck
 wf resume --pass              answer the pending question
 wf resume --fail "reason"     answer it the other way
@@ -119,6 +120,21 @@ wf report [--out file.html]   self-contained HTML
 ```
 
 `resume`, `status` and `report` act on the most recent run when given no argument.
+
+## Where workflows live
+
+```
+./workflows/<name>.yaml        this repo — committed, read by humans
+~/.wf/workflows/<name>.yaml    global — available in every repo
+./.wf/runs/                    generated — add `.wf/` to .gitignore
+```
+
+`wf run release` finds it by name. A repo workflow **shadows** a global one, so a project can
+override the machine-wide default without renaming anything. Definitions can be global; runs
+never are — a global workflow still writes its journal into the repo you're standing in.
+
+Paths still work everywhere a name does. Details in
+[docs/using-in-a-repo.md](docs/using-in-a-repo.md).
 
 ---
 
@@ -151,7 +167,7 @@ every step starts fresh. See [docs/prior-art.md](docs/prior-art.md) for what els
 
 1. **A pause is not a prompt.** An `ask:` step writes `awaiting` to the journal and the process
    *exits*. `wf resume` picks it up hours later. A run doesn't die when you close the laptop.
-2. **Every attempt gets a directory** — `runs/<id>/steps/<step>/<n>/` with the command and its
+2. **Every attempt gets a directory** — `.wf/runs/<id>/steps/<step>/<n>/` with the command and its
    output. Nothing is overwritten, so a failed attempt stays readable as evidence.
 3. **Resume replays the journal.** Finished steps aren't re-run; execution restarts at the
    first step the journal doesn't show finishing.
@@ -164,7 +180,8 @@ every step starts fresh. See [docs/prior-art.md](docs/prior-art.md) for what els
 - [docs/mvp.md](docs/mvp.md) — what got built, and what it deliberately cuts
 - [VISION.md](VISION.md) — why this exists, what it refuses to be
 - [docs/journal.md](docs/journal.md) — the event contract everything else builds against
-- [docs/install.md](docs/install.md) — global install, and where `runs/` ends up
+- [docs/install.md](docs/install.md) — global install, no build step
+- [docs/using-in-a-repo.md](docs/using-in-a-repo.md) — where workflows live, repo vs global
 - [docs/prior-art.md](docs/prior-art.md) — what already exists, and the gap that's left
 - [docs/open-questions.md](docs/open-questions.md) — what is settled, and what is deliberately not
 - [docs/format.md](docs/format.md) — the older, fuller format. Superseded; kept for the reasoning

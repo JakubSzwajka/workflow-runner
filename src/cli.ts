@@ -8,7 +8,8 @@
  *   wf status                       where is it stuck
  *   wf report [--out file]          write a self-contained HTML page
  */
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { readEvents, replay } from "./journal.ts";
@@ -16,17 +17,74 @@ import { report, summarize } from "./report.ts";
 import { answer, execute, journalPath, latestRun, startRun, type RunContext } from "./run.ts";
 import { parse, ValidationError, type Workflow } from "./schema.ts";
 
-const RUNS = "runs";
+/**
+ * The convention, so a repo doesn't have to invent one:
+ *
+ *   ./workflows/*.yaml       repo workflows. Committed, and visible on purpose —
+ *                            these are documents people read, not config they ignore.
+ *   ~/.wf/workflows/*.yaml   global workflows, available in every repo.
+ *   ./.wf/runs/              generated. One hidden directory, one .gitignore line.
+ *
+ * A repo workflow shadows a global one with the same name, so a project can
+ * override the machine-wide default without renaming anything.
+ *
+ * None of it is mandatory: `wf run ./any/path.yaml` still works, and a path
+ * always wins over a name.
+ */
+const REPO_DIRS = ["workflows", ".workflows"];
+const GLOBAL_DIR = join(homedir(), ".wf", "workflows");
+const RUNS = join(".wf", "runs");
+
+type Scope = "repo" | "global";
+type Found = { path: string; scope: Scope };
 
 function fail(message: string): never {
   process.stderr.write(`wf: ${message}\n`);
   process.exit(1);
 }
 
-function loadWorkflow(file: string | undefined): { workflow: Workflow; path: string } {
-  if (!file) fail("which workflow? `wf run <file.yaml>`");
-  const path = resolve(file);
-  if (!existsSync(path)) fail(`no such file: ${file}`);
+/**
+ * Every workflow discoverable by convention, as name → {path, scope}.
+ * Repo directories are scanned first, so a repo workflow shadows a global one.
+ */
+function discover(): Map<string, Found> {
+  const found = new Map<string, Found>();
+  const scan = (root: string, scope: Scope) => {
+    if (!existsSync(root)) return;
+    for (const entry of readdirSync(root, { withFileTypes: true })) {
+      if (!entry.isFile() || !/\.ya?ml$/.test(entry.name)) continue;
+      const name = entry.name.replace(/\.ya?ml$/, "");
+      if (!found.has(name)) found.set(name, { path: join(root, entry.name), scope });
+    }
+  };
+  for (const dir of REPO_DIRS) scan(resolve(dir), "repo");
+  scan(GLOBAL_DIR, "global");
+  return found;
+}
+
+/**
+ * Accept either a path or a bare name. A path wins if it exists, so nothing
+ * that worked before stops working.
+ */
+function resolveWorkflowPath(nameOrPath: string): string | undefined {
+  const asPath = resolve(nameOrPath);
+  if (existsSync(asPath)) return asPath;
+  if (nameOrPath.includes("/")) return undefined; // clearly meant as a path
+  return discover().get(nameOrPath)?.path;
+}
+
+function loadWorkflow(nameOrPath: string | undefined): { workflow: Workflow; path: string } {
+  if (!nameOrPath) {
+    const names = [...discover().keys()];
+    if (names.length === 0) fail("which workflow? `wf run <name|file.yaml>`");
+    fail(`which workflow? this repo has: ${names.join(", ")}`);
+  }
+  const path = resolveWorkflowPath(nameOrPath);
+  if (!path) {
+    const names = [...discover().keys()];
+    const hint = names.length > 0 ? ` — this repo has: ${names.join(", ")}` : "";
+    fail(`no workflow \`${nameOrPath}\`${hint}`);
+  }
   try {
     return { workflow: parse(readFileSync(path, "utf8")), path };
   } catch (err) {
@@ -39,7 +97,7 @@ function loadWorkflow(file: string | undefined): { workflow: Workflow; path: str
 function resolveRun(id: string | undefined): string {
   const runsRoot = resolve(RUNS);
   const chosen = id ?? latestRun(runsRoot);
-  if (!chosen) fail(`no runs found in ./${RUNS} — start one with \`wf run <file.yaml>\``);
+  if (!chosen) fail(`no runs found in ./${RUNS} — start one with \`wf run <name|file.yaml>\``);
   const dir = join(runsRoot, chosen);
   if (!existsSync(journalPath(dir))) fail(`no journal at ${join(RUNS, chosen)}/run.jsonl`);
   return dir;
@@ -82,6 +140,41 @@ function main(argv: string[]): void {
   const [command, ...rest] = argv;
 
   switch (command) {
+    case "list": {
+      const found = discover();
+      if (found.size === 0) {
+        process.stdout.write(
+          [
+            "",
+            "  no workflows found",
+            "",
+            "    ./workflows/*.yaml       for this repo",
+            `    ${GLOBAL_DIR}/*.yaml     for every repo`,
+            "",
+            "  or run one by path:  wf run ./somewhere/thing.yaml",
+            "",
+            "",
+          ].join("\n"),
+        );
+        return;
+      }
+      process.stdout.write("\n");
+      for (const [name, { path, scope }] of found) {
+        let summary: string;
+        try {
+          const wf = parse(readFileSync(path, "utf8"));
+          const asks = wf.steps.filter((s) => s.ask).length;
+          summary = `${wf.steps.length} steps, ${asks} checkpoint${asks === 1 ? "" : "s"}`;
+        } catch {
+          summary = "invalid — run `wf validate` on it";
+        }
+        const tag = scope === "global" ? "  (global)" : "";
+        process.stdout.write(`  ${name.padEnd(18)} ${summary}${tag}\n`);
+      }
+      process.stdout.write("\n");
+      return;
+    }
+
     case "validate": {
       const { workflow, path } = loadWorkflow(rest[0]);
       process.stdout.write(`✓ ${workflow.name} — ${workflow.steps.length} steps\n`);
@@ -172,11 +265,18 @@ function main(argv: string[]): void {
           "",
           "  wf — run a workflow defined in YAML",
           "",
-          "    wf validate <file.yaml>       parse and check, no execution",
-          "    wf run <file.yaml>            start a run",
+          "    wf list                       workflows in this repo",
+          "    wf validate <name|file>       parse and check, no execution",
+          "    wf run <name|file>            start a run",
           "    wf resume [--pass|--fail why] continue a parked run",
           "    wf status                     where is it stuck",
           "    wf report [--out file.html]   write a self-contained HTML page",
+          "",
+          "  Workflows are referred to by name and found in:",
+          "    ./workflows/*.yaml        this repo",
+          "    ~/.wf/workflows/*.yaml    every repo (a repo one shadows it)",
+          "",
+          "  Any path works too. Runs go to ./.wf/runs/ — gitignore .wf/",
           "",
         ].join("\n") + "\n",
       );

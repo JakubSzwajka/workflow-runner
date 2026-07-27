@@ -57,11 +57,28 @@ steps:
 
 A step has `run` **or** `ask`, never both. Steps are an ordered list — order is the flow.
 
+## Where workflows live
+
+```
+./workflows/<name>.yaml        this repo — committed, reviewed, the usual case
+~/.wf/workflows/<name>.yaml    global — available in every repo
+./.wf/runs/                    generated. Add `.wf/` to .gitignore
+```
+
+A repo workflow **shadows** a global one of the same name. Put project-specific things
+(`release`, `migrate`, `seed-data`) in the repo; put how-you-work things that don't depend on a
+project's tooling (`incident`, `new-project`) in global. A global workflow running `npm test`
+breaks the first time it's used in a Python repo.
+
+Running a global workflow still writes its journal into the **current** repo — definitions are
+global, runs never are.
+
 ## Commands
 
 ```bash
-wf validate <file.yaml>       # parse and check, no execution
-wf run <file.yaml>            # start
+wf list                       # what workflows exist here, repo and global
+wf validate <name|file>       # parse and check, no execution
+wf run <name|file>            # start
 wf status                     # where is it stuck
 wf resume --pass              # answer the pending question, continue
 wf resume --fail "reason"     # answer it the other way → follows on_fail
@@ -69,10 +86,15 @@ wf resume                     # after an error: retries the failed step
 wf report                     # self-contained HTML
 ```
 
-`status`, `resume` and `report` act on the most recent run **in the current directory** when
-given no argument. Runs land in `./runs/` where you invoke it — add that to `.gitignore`.
+`status`, `resume` and `report` act on the most recent run **in the current directory**. You
+must `cd` to a repo to resume its parked run.
+
+A path still works anywhere a name does, and wins if it exists.
 
 Always `wf validate` a workflow you just wrote before running it.
+
+**When creating the first workflow in a repo:** make `workflows/`, and add `.wf/` to
+`.gitignore` — check it isn't already there first.
 
 ## How to design one
 
@@ -150,7 +172,8 @@ threads get interrupted:
 ## Gotchas
 
 - **`run:` executes from the directory you invoked `wf` in**, not from the workflow file's
-  directory. Use paths relative to the project root.
+  directory. Use paths relative to the project root. This is why a global workflow must not
+  assume a project's tooling.
 - **The workflow file is re-read on every resume.** Editing a step that hasn't finished works.
   Editing one that *already finished* does nothing — it stays done. Start a fresh run instead.
 - **`ask:` cannot be combined with `run:`.** A question that follows a command is two steps.
@@ -161,23 +184,23 @@ threads get interrupted:
 
 ## Reading a finished run
 
-The journal is the truth. `runs/<id>/run.jsonl`, one JSON object per line:
+The journal is the truth. `.wf/runs/<id>/run.jsonl`, one JSON object per line:
 
 ```bash
 # where is it stuck?
-tail -1 runs/*/run.jsonl
+tail -1 .wf/runs/*/run.jsonl
 
 # what ran, and how long did each take?
-jq -r 'select(.type=="step.finished") | "\(.step)\t\(.ms)ms"' runs/*/run.jsonl
+jq -r 'select(.type=="step.finished") | "\(.step)\t\(.ms)ms"' .wf/runs/*/run.jsonl
 
 # every human decision, with reasons
-jq -r 'select(.type=="gate.answered") | "\(.step)\t\(.result)\t\(.reason // "")"' runs/*/run.jsonl
+jq -r 'select(.type=="gate.answered") | "\(.step)\t\(.result)\t\(.reason // "")"' .wf/runs/*/run.jsonl
 
 # how long did it sit waiting for a human?
-jq -r 'select(.type=="run.paused" or .type=="gate.answered") | "\(.ts) \(.type)"' runs/*/run.jsonl
+jq -r 'select(.type=="run.paused" or .type=="gate.answered") | "\(.ts) \(.type)"' .wf/runs/*/run.jsonl
 ```
 
-Each attempt keeps its own directory — `runs/<id>/steps/<step>/<n>/` with `command.txt` and
+Each attempt keeps its own directory — `.wf/runs/<id>/steps/<step>/<n>/` with `command.txt` and
 `output.txt`. Nothing is overwritten, so a failed attempt stays readable next to the one that
 worked.
 
@@ -187,8 +210,9 @@ worked.
 
 1. Ask what the process is and **where they'd want to stop and look**. If they can't name a
    stopping point, question whether this needs a workflow.
-2. Draft the YAML, checkpoints first.
-3. `wf validate` it.
+2. Draft the YAML, checkpoints first, into `workflows/<name>.yaml` (or `~/.wf/workflows/` if
+   it's genuinely project-independent).
+3. `wf validate <name>` it.
 4. Dry-run it if the commands are safe — or stub them with `echo` and run it once to prove the
    flow before wiring in anything destructive. This is worth doing whenever a step is
    irreversible.

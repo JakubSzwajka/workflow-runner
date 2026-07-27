@@ -50,7 +50,7 @@ npm run wf -- run examples/demo.yaml
 `wf` writes to **the directory you run it from**, never to where it's installed:
 
 ```
-./runs/2026-07-27-1137-demo/
+./.wf/runs/2026-07-27-1137-demo/
 ├── run.jsonl          the journal — the run itself
 ├── workflow.json      which file this run came from
 ├── report.html        after `wf report`
@@ -60,11 +60,13 @@ npm run wf -- run examples/demo.yaml
         └── output.txt
 ```
 
-Add `runs/` to the project's `.gitignore` unless you want run history committed. (Sometimes
-you do — a journal is a decent audit trail.)
+Add `.wf/` to each project's `.gitignore`.
 
 `wf resume`, `wf status` and `wf report` with no argument act on the most recent run **in the
 current directory**. Two projects never see each other's runs.
+
+Workflow *files* are found in `./workflows/` and `~/.wf/workflows/` — see
+[using-in-a-repo.md](using-in-a-repo.md).
 
 ---
 

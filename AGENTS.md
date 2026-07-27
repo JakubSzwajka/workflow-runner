@@ -49,7 +49,8 @@ docs/journal.md        run.jsonl event contract, run directory layout, resume se
 docs/prior-art.md      Goose, LangGraph, Temporal — what was checked and what gap is left
 docs/open-questions.md what is settled (with links) and what is deliberately not
 docs/format.md         the older, fuller format — superseded by mvp.md, see the note there
-docs/install.md        global install, and where runs/ end up
+docs/install.md        global install, no build step
+docs/using-in-a-repo.md where workflows live: repo vs global, and .gitignore
 src/                   schema, journal, shell, run, report, cli
 tests/                 node:test; fixtures/ holds hand-written journals
 examples/demo.yaml     the one that actually runs
@@ -61,8 +62,8 @@ symlinked into the global registry, so it is live on this machine the moment it 
 a stale claim there misleads every session in every repo, not just this one. Verify claims
 against the real CLI before writing them down.
 
-Planned code layout (`schema/`, `runner/`, `journal/`, `adapters/`, `viewer/`, `cli/`) is in
-README. Do not create those directories until there is something real to put in them.
+`src/` is flat, six files, on purpose. Do not introduce `adapters/` or `viewer/` directories
+until there is a second adapter or a second renderer to put in them.
 
 ## Conventions
 
@@ -89,7 +90,8 @@ README. Do not create those directories until there is something real to put in 
 - Never push, publish, or create branches unless asked.
 - Never delete files without listing the exact paths first.
 - Preserve unrecognized changes — assume they belong to someone else.
-- Do not add dependencies at concept stage. There is nothing to depend on yet.
+- One runtime dependency (`yaml`). Adding a second needs a reason the standard library
+  genuinely cannot cover — the install story depends on staying this small.
 
 ## Open threads
 

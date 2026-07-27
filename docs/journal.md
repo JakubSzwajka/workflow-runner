@@ -74,7 +74,7 @@ movable and readable on its own.
 ## The run directory
 
 ```
-runs/2026-07-26-1432-feature/
+.wf/runs/2026-07-26-1432-feature/
 ├── run.jsonl              the journal — the truth
 ├── handoff.md             written before the context wall, not after
 └── steps/
@@ -136,16 +136,16 @@ the escape hatch.
 
 ```bash
 # where is it stuck?
-tail -1 runs/*/run.jsonl
+tail -1 .wf/runs/*/run.jsonl
 
 # which steps actually ran, and how long did each take?
-jq -r 'select(.type=="step.finished") | "\(.step)\t\(.ms/1000|floor)s"' run.jsonl
+jq -r 'select(.type=="step.finished") | "\(.step)\t\(.ms/1000|floor)s"' .wf/runs/*/run.jsonl
 
 # every gate decision, with reasons
-jq -r 'select(.type=="gate.checked") | "\(.gate)\t\(.result)\t\(.reason // "")"' run.jsonl
+jq -r 'select(.type=="gate.answered") | "\(.step)\t\(.result)\t\(.reason // "")"' .wf/runs/*/run.jsonl
 
 # what failed, and how often
-jq -r 'select(.type=="step.failed") | .step' run.jsonl | sort | uniq -c
+jq -r 'select(.type=="step.failed") | .step' .wf/runs/*/run.jsonl | sort | uniq -c
 ```
 
 If the journal needs the viewer to be legible, the journal is wrong.

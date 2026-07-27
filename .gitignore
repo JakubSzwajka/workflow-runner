@@ -3,8 +3,8 @@ dist/
 build/
 *.log
 
-# Run output — journals and step directories are local by default
-runs/
+# Run output — journals and step directories, local by default
+.wf/
 
 # Agent working artifacts
 scratchpad/
