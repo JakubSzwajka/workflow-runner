@@ -107,29 +107,36 @@ substitution syntax is the thing that turns a small format into a template langu
 Also undecided: whether a workflow can *require* an intent, and what happens when one is run
 without it.
 
-### E. A live TUI
+### E. `wf serve` — a local page over the journal
 
-`wf run` currently prints plain lines. Fine for shell steps that take 0.3s; thin for an agent
-step that takes twelve seconds and looks like nothing is happening.
+`wf run` prints plain lines. Fine for a 0.3s shell step; thin for an agent step that takes
+twelve seconds and looks like nothing is happening.
 
-Wanted: colour, a spinner with elapsed time while a step runs, and something better than
-dumping the agent's whole stdout behind `│`.
+The first instinct was a TUI. **The better answer is a small HTTP server**, for a reason that is
+easy to miss: *most of the time you are looking at a run, it is parked, not running.* You are
+reading `plan.md`, skimming `critique.md`, deciding pass or fail. That is browsing, and a
+browser is much better at it than a terminal.
 
-**The design tension is worth naming before anyone builds it.** The architecture's one rule is
-that the runner writes the journal and the viewer reads it — but `wf run` currently draws its
-own output directly, which is the one place that rule is bent. Two ways to unbend it:
+It is also nearly free — `report.ts` already turns events into HTML, so a server is that plus
+`fs.watch` on the journal plus auto-refresh. `node:http` is stdlib, so **no new dependency**,
+versus a TUI framework that would drag React and a reconciler into a tool with one runtime dep.
 
-1. **`wf run` stays plain; a separate `wf watch` tails the journal with the rich TUI.** Keeps
-   the split honest, and `watch` works on a run started in another terminal. Costs a second
-   command.
-2. **`wf run` renders richly from its own event stream.** One command, nicer default, but the
-   drawing code now lives on the runner side and will drift from whatever `watch` does later.
+What it gets that a TUI can't:
 
-Leaning (1), because "the viewer reads the journal" is the property that made `report` free.
+- click into `plan.md`, `critique.md`, or the raw `output.txt` of any attempt
+- all runs, not just the current one
+- watch a run started from another terminal
+- attempt 1 against attempt 2, side by side
+- it works while parked, which is the state you are usually in
 
-**A hard constraint either way:** colour must be off when stdout is not a TTY, and when
-`NO_COLOR` is set. The repo's own `check` workflow greps `wf` output — escape codes would break
-it, and that is exactly the kind of breakage that shows up somewhere unrelated.
+**The line not to cross by accident:** pass/fail buttons on the page. That makes the viewer a
+controller — it would write `gate.answered` — and the whole design rests on the viewer never
+executing. Read-only first; the page can show the `wf resume --pass` to paste. If that changes
+later it should be a decision, not something that drifts in because a button was convenient.
+
+This mostly dissolves the TUI question. `wf run` still deserves colour for the live tail, but
+that is a TTY check and ten lines, not a framework — **and colour must be off when stdout is
+not a TTY or `NO_COLOR` is set**, because the repo's own `check` workflow greps `wf` output.
 
 ### F. Publishing
 
