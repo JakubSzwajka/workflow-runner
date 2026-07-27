@@ -16,19 +16,25 @@
 # Three automatic loops in between, so a human is never asked to catch what a
 # command or a second model can catch for free.
 #
-# Run it:  wf run sdlc          (needs an agent CLI — see docs/agents.md)
+# Run it:  wf run sdlc --intent "…"     (needs an agent CLI — see docs/agents.md)
 
 name: sdlc
+
+# Declaring `intent:` makes `--intent` required, and this line is what you are
+# told when you forget it. It is also what turns this file from a script for one
+# ticket into a process you can run against any of them: every step is told what
+# the run is for, so nothing here has to name a particular change.
+intent: the change to make, in a sentence
 
 steps:
   # ── understand ────────────────────────────────────────────────────────────
   # Nothing is decided here. The point is to fail early and loudly if the
-  # ticket cannot actually be acted on, before anyone spends a plan on it.
+  # intent cannot actually be acted on, before anyone spends a plan on it.
   - id: orient
     agent: >
-      Read TICKET.md and the code it refers to. Write orient.md: what the current
-      behaviour is, where the change belongs, and which files are involved — with
-      file:line references, not descriptions. If the ticket is too vague to act on,
+      Work out what this run's intent requires of this codebase. Write orient.md: what
+      the current behaviour is, where the change belongs, and which files are involved —
+      with file:line references, not descriptions. If the intent is too vague to act on,
       write what is missing and exit 1.
     produce: orient.md
 
@@ -51,6 +57,10 @@ steps:
     provider: codex
     produce: critique.md
     on_fail: plan
+    # Two models disagreeing can disagree for a long time. Three rounds is
+    # enough to fix a plan and cheap enough to run unattended; past that the
+    # run parks and you look at what they wrote.
+    max: 3
 
   # THE gate. Everything before it is cheap; everything after it is not.
   - id: approve-plan
@@ -63,6 +73,9 @@ steps:
       Carry out plan.md. Write the code and its tests together. Follow the
       conventions already in the files you are editing rather than introducing new
       ones. Do not do anything the plan does not call for.
+    # Four attempts: three checks send work back here, and a genuinely stuck
+    # implementation is worth a human looking rather than a fifth try.
+    max: 4
 
   # Cheap checks first: a type error should not wait behind a slow test suite.
   - id: typecheck
@@ -94,8 +107,10 @@ steps:
     ask: read review.md and the diff — open a pull request for this?
     on_fail: implement
 
+  # $WF_INTENT is the same sentence the agent steps were told, reaching a
+  # `run:` step the way everything else does — through the environment.
   - id: commit
-    run: git add -A && git commit -m "$(head -1 TICKET.md)"
+    run: git add -A && git commit -m "$WF_INTENT"
 
   - id: pr
     run: git push -u origin HEAD && gh pr create --fill

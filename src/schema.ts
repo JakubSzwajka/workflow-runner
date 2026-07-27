@@ -4,6 +4,7 @@
  * Pure functions over a string. No filesystem, no execution — everything here
  * is testable without touching the world, which is why it's build-order step 1.
  */
+import { createHash } from "node:crypto";
 import { parse as parseYaml } from "yaml";
 
 export type Step = {
@@ -20,15 +21,48 @@ export type Step = {
   produce?: string | string[];
   /** Id of a step to jump back to when this one fails. */
   on_fail?: string;
+  /** How many attempts this step gets before the run parks. */
+  max?: number;
 };
 
 export type Workflow = {
   name: string;
+  /**
+   * What this run is *about*, described rather than given. Its presence makes
+   * `--intent` required; its text is what the user is told when they omit one.
+   */
+  intent?: string;
   steps: Step[];
 };
 
-const WORKFLOW_KEYS = new Set(["name", "steps"]);
-const STEP_KEYS = new Set(["id", "run", "agent", "provider", "ask", "produce", "on_fail"]);
+const WORKFLOW_KEYS = new Set(["name", "intent", "steps"]);
+const STEP_KEYS = new Set(["id", "run", "agent", "provider", "ask", "produce", "on_fail", "max"]);
+
+/**
+ * The fields that decide what a step *does*.
+ *
+ * This is the rule behind `fingerprint`: `on_fail` and `max` change the shape
+ * of the workflow around a step, not the work it already did, so editing them
+ * must not invalidate a result that is still perfectly good.
+ */
+const DEFINING_KEYS = ["run", "agent", "provider", "ask", "produce"] as const;
+
+/**
+ * A short hash of what a step does, recorded with its result.
+ *
+ * Replay trusts the journal, which is what makes resuming cheap — and what made
+ * editing a *finished* step and resuming quietly reuse the old result. The hash
+ * is how a later process notices. `id` is deliberately out of it: renaming a
+ * step orphans its events, so it re-runs anyway.
+ */
+export function fingerprint(step: Step): string {
+  const defining = DEFINING_KEYS.map((key) => {
+    const value = step[key];
+    if (value === undefined) return null;
+    return key === "produce" ? (Array.isArray(value) ? value : [value]) : value;
+  });
+  return createHash("sha1").update(JSON.stringify(defining)).digest("hex").slice(0, 12);
+}
 
 /**
  * Fields we designed, then deliberately postponed out of MVP. Naming them
@@ -39,7 +73,6 @@ const POSTPONED: Record<string, string> = {
   done_when: "postponed — a step finishes when its command exits 0 and its `produce:` files exist",
   gate: "gates collapsed into steps — use `ask:` on a step of its own",
   repeat_with: "postponed — no loops in MVP",
-  max: "postponed — no loop ceiling yet. Watch agent steps with `on_fail`",
   retries: "postponed — a failing step pauses the run",
   by: "postponed — `run:` is a command, `agent:` is a model, `ask:` is a human",
   skip_when: "postponed",
@@ -76,6 +109,12 @@ export function validate(doc: unknown): string[] {
 
   if (typeof raw.name !== "string" || raw.name.trim() === "") {
     problems.push("`name` must be a non-empty string");
+  }
+
+  // `intent:` holds the description shown when a run is started without one,
+  // so an empty string would produce a demand with no explanation attached.
+  if ("intent" in raw && (typeof raw.intent !== "string" || raw.intent.trim() === "")) {
+    problems.push("`intent` must describe what the run needs, e.g. `intent: what to build, in a sentence`");
   }
 
   if (!Array.isArray(raw.steps) || raw.steps.length === 0) {
@@ -138,6 +177,13 @@ export function validate(doc: unknown): string[] {
 
     if ("on_fail" in step && typeof step.on_fail !== "string") {
       problems.push(`${label}: \`on_fail\` must be a step id`);
+    }
+
+    if ("max" in step) {
+      const max = step.max;
+      if (typeof max !== "number" || !Number.isInteger(max) || max < 1) {
+        problems.push(`${label}: \`max\` must be a whole number of attempts, at least 1`);
+      }
     }
   });
 

@@ -12,6 +12,7 @@
  * All three layers are optional; the built-ins alone make `agent:` work.
  *
  *   default_provider: claude
+ *   max_attempts: 3
  *   providers:
  *     claude: claude -p {prompt}
  *     codex:  codex exec {prompt}
@@ -24,6 +25,8 @@ import { parse as parseYaml } from "yaml";
 export type Config = {
   defaultProvider: string;
   providers: Record<string, string>;
+  /** Attempts any one step gets before the run parks. A step's `max:` wins. */
+  maxAttempts: number;
 };
 
 export const GLOBAL_CONFIG = join(homedir(), ".wf", "config.yaml");
@@ -35,6 +38,10 @@ const BUILT_IN: Config = {
     claude: "claude -p {prompt}",
     codex: "codex exec {prompt}",
   },
+  // Deliberately low. An `on_fail` cycle between two agents is a way to spend
+  // real money while nobody is watching, and a ceiling that parks the run is
+  // recoverable — raise `max:` and resume — in a way a drained account is not.
+  maxAttempts: 3,
 };
 
 /** Fold one config file over what's accumulated so far. */
@@ -64,7 +71,16 @@ function layer(base: Config, path: string): Config {
     );
   }
 
-  return { defaultProvider: requested ?? base.defaultProvider, providers };
+  let maxAttempts = base.maxAttempts;
+  if ("max_attempts" in raw) {
+    const value = raw.max_attempts;
+    if (typeof value !== "number" || !Number.isInteger(value) || value < 1) {
+      throw new Error(`${path}: max_attempts must be a whole number of attempts, at least 1`);
+    }
+    maxAttempts = value;
+  }
+
+  return { defaultProvider: requested ?? base.defaultProvider, providers, maxAttempts };
 }
 
 /**

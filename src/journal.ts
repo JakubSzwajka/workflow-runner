@@ -8,7 +8,7 @@
  * See docs/journal.md for the event contract.
  */
 import { appendFileSync, readFileSync } from "node:fs";
-import { indexOf, type Workflow } from "./schema.ts";
+import { fingerprint, indexOf, type Workflow } from "./schema.ts";
 
 export type Event = {
   ts: string;
@@ -112,6 +112,17 @@ export function replay(events: Event[], workflow: Workflow): State {
         state.awaiting = undefined;
         break;
       }
+      case "run.rewound": {
+        // `wf resume --from <step>`: the same backward move `on_fail` makes,
+        // asked for by a human instead of caused by a failure.
+        const to = typeof event.to === "string" ? indexOf(workflow, event.to) : -1;
+        if (to >= 0) state.cursor = to;
+        state.awaiting = undefined;
+        // A finished run can be rewound too: the common reason to redo a step
+        // is noticing something was wrong with it after the run ended.
+        state.finished = false;
+        break;
+      }
       case "run.finished": {
         state.finished = true;
         state.awaiting = undefined;
@@ -128,4 +139,45 @@ export function replay(events: Event[], workflow: Workflow): State {
 /** How many times a step has been started — used to number attempt directories. */
 export function attemptsOf(events: Event[], stepId: string): number {
   return events.filter((e) => e.type === "step.started" && e.step === stepId).length;
+}
+
+/** What this run was started to do, if it was started with one. */
+export function intentOf(events: Event[]): string | undefined {
+  const started = events.find((e) => e.type === "run.started");
+  return typeof started?.intent === "string" && started.intent.trim() !== "" ? started.intent : undefined;
+}
+
+/**
+ * Steps whose definition has changed since they finished — in step order.
+ *
+ * Replay trusts the journal, and that trust is what made editing a finished
+ * step and resuming quietly keep the old result. Comparing the recorded hash
+ * against the file on disk is how a new process notices.
+ *
+ * Two deliberate silences: a step recorded without a `def` (an older journal)
+ * can't be judged, so it isn't; and a step at or past the cursor is already
+ * going to run again, so a change there is not news.
+ */
+export function changedSteps(events: Event[], workflow: Workflow): string[] {
+  const state = replay(events, workflow);
+
+  const recorded = new Map<string, string | undefined>();
+  for (const event of events) {
+    const step = typeof event.step === "string" ? event.step : undefined;
+    if (!step) continue;
+    const completed =
+      event.type === "step.finished" || (event.type === "gate.answered" && event.result === "pass");
+    if (!completed) continue;
+    recorded.set(step, typeof event.def === "string" ? event.def : undefined);
+  }
+
+  return [...recorded]
+    .map(([id, def]) => ({ id, def, index: indexOf(workflow, id) }))
+    .filter(({ def, index }) => def !== undefined && index >= 0 && index < state.cursor)
+    .filter(({ def, index }) => {
+      const step = workflow.steps[index];
+      return step !== undefined && fingerprint(step) !== def;
+    })
+    .sort((a, b) => a.index - b.index)
+    .map(({ id }) => id);
 }

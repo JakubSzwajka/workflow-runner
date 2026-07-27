@@ -127,6 +127,39 @@ test("artifacts come from the journal alone, latest attempt per step", () => {
   assert.match(html, /steps\/draft\/2\/plan\.md/);
 });
 
+test("the intent is part of the run, so the page shows what it was for", () => {
+  const events: Event[] = [
+    { ts: "2026-07-27T12:00:00Z", seq: 1, run: "r", type: "run.started", workflow: "sdlc", intent: "add per-tenant rate limiting" },
+    { ts: "2026-07-27T12:00:01Z", seq: 2, run: "r", type: "step.started", step: "plan", attempt: 1 },
+    { ts: "2026-07-27T12:00:02Z", seq: 3, run: "r", type: "step.finished", step: "plan", attempt: 1 },
+  ];
+  assert.equal(summarize(events).intent, "add per-tenant rate limiting");
+  assert.match(report(events), /run-intent">add per-tenant rate limiting/);
+});
+
+test("a loop that ran out of attempts reads as a ceiling, not as a crash", () => {
+  const events: Event[] = [
+    { ts: "2026-07-27T12:00:00Z", seq: 1, run: "r", type: "run.started", workflow: "looping" },
+    { ts: "2026-07-27T12:00:01Z", seq: 2, run: "r", type: "step.started", step: "draft", attempt: 2, kind: "agent" },
+    { ts: "2026-07-27T12:00:03Z", seq: 3, run: "r", type: "step.finished", step: "draft", attempt: 2 },
+    { ts: "2026-07-27T12:00:04Z", seq: 4, run: "r", type: "step.started", step: "critique", attempt: 2, kind: "agent" },
+    { ts: "2026-07-27T12:00:06Z", seq: 5, run: "r", type: "step.failed", step: "critique", attempt: 2, code: 1, jump_to: "draft" },
+    { ts: "2026-07-27T12:00:06Z", seq: 6, run: "r", type: "loop.ceiling", step: "draft", attempts: 2, max: 2 },
+    { ts: "2026-07-27T12:00:06Z", seq: 7, run: "r", type: "run.paused", awaiting: "error" },
+  ];
+
+  // The refused attempt never ran, so it gets no row of its own — the ceiling
+  // is drawn where the loop ended, after the jump that would have gone again.
+  const rows = rowsFrom(events);
+  assert.equal(rows.filter((r) => r.step === "draft").length, 1, "no phantom third attempt");
+  assert.deepEqual(rows.at(-1)?.ceiling, { step: "draft", attempts: 2, max: 2 });
+
+  const html = report(events);
+  assert.match(html, /class="jump ceiling"/);
+  assert.match(html, /draft stopped after 2 attempts/);
+  assert.match(html, /raise <code>max:<\/code>/);
+});
+
 test("escapes untrusted text from the journal", () => {
   const events: Event[] = [
     { ts: "2026-07-26T12:00:00Z", seq: 1, run: "r", type: "run.started", workflow: "x" },

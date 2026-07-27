@@ -9,7 +9,7 @@ import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { commandFor, loadConfig, type Config } from "./config.ts";
 import { appendEvent, attemptsOf, readEvents, replay, type Event, type State } from "./journal.ts";
-import { indexOf, type Step, type Workflow } from "./schema.ts";
+import { fingerprint, indexOf, type Step, type Workflow } from "./schema.ts";
 import { exec } from "./shell.ts";
 
 export type Outcome = "finished" | "paused" | "halted";
@@ -21,6 +21,14 @@ export type RunContext = {
   cwd: string;
   workflow: Workflow;
   runId: string;
+  /**
+   * What this run was asked to do, from `--intent`.
+   *
+   * Read back out of `run.started` on resume — a resuming process has only the
+   * journal and the workflow file, so an intent held anywhere else is lost the
+   * moment the run parks.
+   */
+  intent?: string;
   /** Called with each line of progress. Silent runs feel broken. */
   log?: (line: string) => void;
 };
@@ -72,12 +80,18 @@ function produced(step: Step): string[] {
  * Only the latest attempt per step: after a backward jump, the superseded
  * attempt is still on disk as evidence, but it is not what the next step
  * should be reading — offering both invites an agent to consume a stale file.
+ *
+ * And only steps *before* this one. After `wf resume --from`, later steps have
+ * finished results sitting in the journal that this step is about to make
+ * obsolete; handing them forward would have a step read its own future.
  */
-function priorDirs(ctx: RunContext, events: Event[]): string[] {
+function priorDirs(ctx: RunContext, events: Event[], cursor: number): string[] {
   const latest = new Map<string, string>();
   for (const e of events) {
     if (e.type !== "step.finished") continue;
     if (typeof e.step !== "string" || typeof e.output !== "string") continue;
+    const index = indexOf(ctx.workflow, e.step);
+    if (index < 0 || index >= cursor) continue;
     latest.delete(e.step); // re-insert so ordering follows most recent completion
     latest.set(e.step, join(ctx.dir, e.output));
   }
@@ -161,12 +175,14 @@ function stepEnv(
   ctx: RunContext,
   dir: string,
   events: Event[],
+  cursor: number,
   retry: Retry | undefined,
 ): Record<string, string> {
   return {
     WF_RUN_DIR: ctx.dir,
     WF_STEP_DIR: dir,
-    WF_PREV_DIRS: priorDirs(ctx, events).join(":"),
+    WF_INTENT: ctx.intent ?? "",
+    WF_PREV_DIRS: priorDirs(ctx, events, cursor).join(":"),
     WF_RETRY_FROM: retry?.from ?? "",
     WF_RETRY_DIR: retry?.dir ?? "",
     WF_RETRY_ARTIFACTS: (retry?.artifacts ?? []).join(":"),
@@ -191,7 +207,7 @@ function preamble(
   retry: Retry | undefined,
 ): string {
   const files = produced(step);
-  const prior = priorDirs(ctx, events);
+  const prior = priorDirs(ctx, events, index);
   const lines = [
     `You are step ${index + 1} of ${ctx.workflow.steps.length} in the workflow "${ctx.workflow.name}".`,
     "",
@@ -200,6 +216,13 @@ function preamble(
     "do not guess and do not ask — write what you know and exit with a non-zero status,",
     "explaining what is blocked. A later step or a human will pick it up.",
   ];
+
+  // Spelled out rather than left in the environment: the intent is the one
+  // thing every step of a run shares, and a model cannot be relied on to read
+  // $WF_INTENT.
+  if (ctx.intent) {
+    lines.push("", `This run was started to: ${ctx.intent}`, "Everything you do serves that.");
+  }
 
   // The most important thing a retried step can be told: what went wrong last
   // time, and where to read the detail.
@@ -280,6 +303,26 @@ export function execute(ctx: RunContext): Outcome {
     }
 
     const attempt = attemptsOf(events, step.id) + 1;
+
+    // The ceiling. An `on_fail` cycle between two `agent:` steps has nothing
+    // else stopping it, and the cost of a loop nobody is watching is money
+    // rather than seconds. Hitting it *parks* the run — the same pause a human
+    // gate uses — so you can read what the attempts produced and decide, rather
+    // than losing the run to a failure.
+    //
+    // Only consulted once something has sent us back here, so a workflow that
+    // never loops never reads the config file at all.
+    if (attempt > 1) {
+      const max = step.max ?? config().maxAttempts;
+      if (attempt > max) {
+        emit({ type: "loop.ceiling", step: step.id, attempts: attempt - 1, max });
+        emit({ type: "run.paused", awaiting: "error" });
+        log(`\n  ⏸  ${step.id} stopped after ${max} attempt${max === 1 ? "" : "s"}`);
+        log(`      raise \`max:\` on the step and \`wf resume\`, or start a fresh run`);
+        return "paused";
+      }
+    }
+
     const dir = stepDir(ctx, step, attempt);
     const retry = attempt > 1 ? retryContext(ctx, step, events) : undefined;
 
@@ -308,7 +351,7 @@ export function execute(ctx: RunContext): Outcome {
     log(`  ▶  ${step.id}${attempt > 1 ? ` (attempt ${attempt})` : ""}  ${shown}`);
 
     const started = Date.now();
-    const result = exec(command, ctx.cwd, stepEnv(ctx, dir, events, retry));
+    const result = exec(command, ctx.cwd, stepEnv(ctx, dir, events, state.cursor, retry));
     const ms = Date.now() - started;
     writeFileSync(join(dir, "output.txt"), result.output);
     if (result.output.trim() !== "") {
@@ -337,6 +380,10 @@ export function execute(ctx: RunContext): Outcome {
         attempt,
         ms,
         output: relative(ctx, dir),
+        // What the step was when it ran. A later process compares this against
+        // the file on disk, so editing a finished step and resuming stops
+        // silently reusing a result that no longer matches its definition.
+        def: fingerprint(step),
         ...(artifacts.length > 0 ? { produced: artifacts } : {}),
       });
       log(`  ✓  ${step.id}  ${(ms / 1000).toFixed(1)}s`);
@@ -399,6 +446,7 @@ export function answer(ctx: RunContext, result: "pass" | "fail", reason?: string
     type: "gate.answered",
     step: state.awaiting,
     result,
+    ...(step ? { def: fingerprint(step) } : {}),
     ...(reason ? { reason } : {}),
     ...(jump ? { jump_to: jump } : {}),
   });
@@ -420,17 +468,56 @@ export function answer(ctx: RunContext, result: "pass" | "fail", reason?: string
   return execute(ctx);
 }
 
+/**
+ * Send a run back to a step it has already done, and carry on from there.
+ *
+ * The same backward move `on_fail` makes, asked for rather than caused — which
+ * is what `wf resume --from` needs once a finished step's definition has
+ * changed underneath it. Earlier steps stay cached; this one and everything
+ * after it run again.
+ */
+export function rewind(ctx: RunContext, to: string, reason?: string): Outcome {
+  const file = journalPath(ctx.dir);
+  const state = replay(readEvents(file), ctx.workflow);
+  const index = indexOf(ctx.workflow, to);
+
+  if (index < 0) throw new Error(`no step \`${to}\` in this workflow`);
+  if (index > state.cursor) throw new Error(`\`${to}\` has not run yet — there is nothing to redo`);
+
+  appendEvent(file, {
+    seq: state.seq + 1,
+    run: ctx.runId,
+    type: "run.rewound",
+    to,
+    ...(reason ? { reason } : {}),
+  });
+  return execute(ctx);
+}
+
 function relative(ctx: RunContext, dir: string): string {
   return dir.startsWith(ctx.dir) ? dir.slice(ctx.dir.length + 1) : dir;
 }
 
 /** Create a fresh run directory and open its journal. */
-export function startRun(runsRoot: string, workflow: Workflow, now = new Date()): { dir: string; runId: string } {
+export function startRun(
+  runsRoot: string,
+  workflow: Workflow,
+  intent?: string,
+  now = new Date(),
+): { dir: string; runId: string } {
   const runId = makeRunId(workflow, now);
   const dir = join(runsRoot, runId);
   mkdirSync(dir, { recursive: true });
   const file = journalPath(dir);
   if (!existsSync(file)) writeFileSync(file, "");
-  appendEvent(file, { seq: 1, run: runId, type: "run.started", workflow: workflow.name });
+  // The intent goes in the first event or nowhere: `wf resume` runs in a new
+  // process with only the journal and the workflow file to go on.
+  appendEvent(file, {
+    seq: 1,
+    run: runId,
+    type: "run.started",
+    workflow: workflow.name,
+    ...(intent ? { intent } : {}),
+  });
   return { dir, runId };
 }

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { indexOf, parse, validate, ValidationError } from "../src/schema.ts";
+import { fingerprint, indexOf, parse, validate, ValidationError } from "../src/schema.ts";
 
 const good = `
 name: demo
@@ -92,6 +92,52 @@ test("rejects on_fail pointing at a step that does not exist", () => {
 test("rejects on_fail pointing at itself", () => {
   const problems = validate({ name: "x", steps: [{ id: "a", run: "ls", on_fail: "a" }] });
   assert.match(problems.join(), /itself/);
+});
+
+test("accepts `intent` as a description of what a run needs", () => {
+  const wf = parse("name: x\nintent: what to build, in a sentence\nsteps:\n  - id: a\n    run: ls\n");
+  assert.equal(wf.intent, "what to build, in a sentence");
+});
+
+test("rejects an `intent` that describes nothing", () => {
+  // The value is what the user is told when they omit `--intent`, so an empty
+  // one is a demand with no explanation attached.
+  assert.match(validate({ name: "x", intent: "", steps: [{ id: "a", run: "ls" }] }).join(), /must describe/);
+  assert.match(validate({ name: "x", intent: true, steps: [{ id: "a", run: "ls" }] }).join(), /must describe/);
+});
+
+test("accepts `max` as a whole number of attempts", () => {
+  assert.deepEqual(validate({ name: "x", steps: [{ id: "a", agent: "go", max: 5 }] }), []);
+  for (const bad of [0, -1, 2.5, "3"]) {
+    assert.match(
+      validate({ name: "x", steps: [{ id: "a", agent: "go", max: bad }] }).join(),
+      /whole number of attempts/,
+      `${JSON.stringify(bad)} is not a ceiling`,
+    );
+  }
+});
+
+test("a step's fingerprint covers what it does, not how the workflow routes it", () => {
+  const base = { id: "a", agent: "write the plan", produce: "plan.md" };
+  assert.equal(fingerprint(base), fingerprint({ ...base }), "same definition, same hash");
+
+  // Routing and the ceiling change the shape around a step, not the work it
+  // already did — invalidating a good result over them would be noise.
+  assert.equal(fingerprint(base), fingerprint({ ...base, on_fail: "b" }));
+  assert.equal(fingerprint(base), fingerprint({ ...base, max: 9 }));
+  assert.equal(fingerprint(base), fingerprint({ ...base, id: "renamed" }));
+
+  // What it does, though, is exactly the thing worth noticing.
+  assert.notEqual(fingerprint(base), fingerprint({ ...base, agent: "write the plan, briefly" }));
+  assert.notEqual(fingerprint(base), fingerprint({ ...base, produce: ["plan.md", "risks.md"] }));
+  assert.notEqual(fingerprint(base), fingerprint({ ...base, provider: "codex" }));
+});
+
+test("`produce` as a string and as a one-item list are the same definition", () => {
+  assert.equal(
+    fingerprint({ id: "a", run: "go", produce: "plan.md" }),
+    fingerprint({ id: "a", run: "go", produce: ["plan.md"] }),
+  );
 });
 
 test("names postponed fields instead of calling them unknown", () => {

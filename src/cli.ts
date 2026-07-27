@@ -3,8 +3,9 @@
  * wf — the command surface.
  *
  *   wf validate <file>              parse and check, no execution
- *   wf run <file>                   start a run
+ *   wf run <file> [--intent "…"]    start a run
  *   wf resume [--pass|--fail why]   continue a parked run
+ *   wf resume --from <step>         redo a step, and everything after it
  *   wf status                       where is it stuck
  *   wf report [--out file]          write a self-contained HTML page
  *   wf serve [--port 7777]          browse every run in this directory
@@ -13,11 +14,11 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { readEvents, replay } from "./journal.ts";
+import { appendEvent, changedSteps, intentOf, readEvents, replay } from "./journal.ts";
 import { artifactsFrom, report, summarize } from "./report.ts";
-import { answer, execute, journalPath, latestRun, startRun, type RunContext } from "./run.ts";
+import { answer, execute, journalPath, latestRun, rewind, startRun, type RunContext } from "./run.ts";
 import { runningPid, serve } from "./serve.ts";
-import { parse, ValidationError, type Workflow } from "./schema.ts";
+import { indexOf as indexOfStep, parse, ValidationError, type Workflow } from "./schema.ts";
 
 /**
  * One directory name, two scopes:
@@ -122,15 +123,22 @@ function workflowOf(dir: string): { workflow: Workflow; runId: string } {
 
 function contextFor(dir: string): RunContext {
   const { workflow, runId } = workflowOf(dir);
-  return { dir, cwd: process.cwd(), workflow, runId, log: (l) => process.stdout.write(`${l}\n`) };
+  // The intent came in on the command line of a process that has since died.
+  // It survives because it went into the journal.
+  const intent = intentOf(readEvents(journalPath(dir)));
+  return { dir, cwd: process.cwd(), workflow, runId, intent, log: (l) => process.stdout.write(`${l}\n`) };
 }
 
 function reportOutcome(outcome: string, dir: string, workflow: Workflow): void {
   if (outcome === "paused") {
     // An error and a question are both pauses, but they need different advice.
-    const { awaiting } = replay(readEvents(journalPath(dir)), workflow);
+    const events = readEvents(journalPath(dir));
+    const { awaiting } = replay(events, workflow);
+    // A ceiling already said what to do, and it is not "fix it".
+    const ceiling = events.at(-2)?.type === "loop.ceiling";
     if (awaiting === "error") {
-      process.stdout.write(`\n  fix it, then: wf resume\n`);
+      if (!ceiling) process.stdout.write(`\n  fix it, then: wf resume\n`);
+      else process.stdout.write("\n");
     } else {
       process.stdout.write(`\n  answer with: wf resume --pass    (or --fail "reason")\n`);
     }
@@ -182,6 +190,7 @@ function main(argv: string[]): void {
     case "validate": {
       const { workflow, path } = loadWorkflow(rest[0]);
       process.stdout.write(`✓ ${workflow.name} — ${workflow.steps.length} steps\n`);
+      if (workflow.intent) process.stdout.write(`  needs --intent: ${workflow.intent}\n`);
       const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
       for (const [i, step] of workflow.steps.entries()) {
         const kind = step.ask
@@ -193,8 +202,9 @@ function main(argv: string[]): void {
           ? `  → ${(Array.isArray(step.produce) ? step.produce : [step.produce]).join(", ")}`
           : "";
         const jump = step.on_fail ? `  ↩ on_fail → ${step.on_fail}` : "";
+        const max = step.max ? `  ⏱ max ${step.max}` : "";
         process.stdout.write(
-          `  ${String(i + 1).padStart(2)}. ${step.id.padEnd(14)} ${kind}${produce}${jump}\n`,
+          `  ${String(i + 1).padStart(2)}. ${step.id.padEnd(14)} ${kind}${produce}${jump}${max}\n`,
         );
       }
       process.stdout.write(`\n  ${path}\n`);
@@ -202,15 +212,35 @@ function main(argv: string[]): void {
     }
 
     case "run": {
-      const { workflow, path } = loadWorkflow(rest[0]);
-      const { dir, runId } = startRun(resolve(RUNS), workflow);
+      const { values, positionals } = parseArgs({
+        args: rest,
+        allowPositionals: true,
+        options: { intent: { type: "string" } },
+      });
+      const { workflow, path } = loadWorkflow(positionals[0]);
+      const intent = values.intent?.trim();
+
+      // A workflow that declares `intent:` is a process rather than a script
+      // for one job — running it without one would have every agent step guess
+      // at what it is for. Better to stop here than to find out three steps in.
+      if (workflow.intent && !intent) {
+        fail(
+          `\`${workflow.name}\` needs an intent — ${workflow.intent}\n` +
+            `      wf run ${workflow.name} --intent "…"`,
+        );
+      }
+
+      const { dir, runId } = startRun(resolve(RUNS), workflow, intent);
       writeFileSync(join(dir, "workflow.json"), `${JSON.stringify({ path, runId }, null, 2)}\n`);
-      process.stdout.write(`\n  ${workflow.name}  →  ${join(RUNS, runId)}\n\n`);
+      process.stdout.write(`\n  ${workflow.name}  →  ${join(RUNS, runId)}\n`);
+      if (intent) process.stdout.write(`  intent: ${intent}\n`);
+      process.stdout.write("\n");
       const ctx: RunContext = {
         dir,
         cwd: process.cwd(),
         workflow,
         runId,
+        intent,
         log: (l) => process.stdout.write(`${l}\n`),
       };
       reportOutcome(execute(ctx), dir, workflow);
@@ -224,18 +254,56 @@ function main(argv: string[]): void {
         options: {
           pass: { type: "boolean" },
           fail: { type: "string" },
+          from: { type: "string" },
+          "ignore-changes": { type: "boolean" },
         },
       });
       const dir = resolveRun(positionals[0]);
       const ctx = contextFor(dir);
-      const state = replay(readEvents(journalPath(dir)), ctx.workflow);
+      const events = readEvents(journalPath(dir));
+      const state = replay(events, ctx.workflow);
+      const answering = values.pass || values.fail !== undefined;
 
       if (values.pass && values.fail !== undefined) fail("pick one of --pass or --fail");
+      if (values.from !== undefined && answering) {
+        fail("--from redoes a step, --pass/--fail answer a question — pick one");
+      }
+
+      // Replay trusts the journal, so a step edited after it finished would
+      // otherwise carry on counting. Everything from the rewind point onwards
+      // is going to run again anyway, so only changes *before* it are a problem.
+      const ceiling = values.from ? indexOfStep(ctx.workflow, values.from) : ctx.workflow.steps.length;
+      const stale = changedSteps(events, ctx.workflow).filter(
+        (id) => indexOfStep(ctx.workflow, id) < ceiling,
+      );
+      if (stale.length > 0 && !values["ignore-changes"]) {
+        const what =
+          stale.length === 1
+            ? `\`${stale[0]}\` has changed since it ran`
+            : `${stale.length} finished steps have changed since they ran: ${stale.join(", ")}`;
+        fail(
+          `${what}\n\n` +
+            `      redo it:   wf resume --from ${stale[0]}\n` +
+            `      keep it:   wf resume --ignore-changes\n`,
+        );
+      }
+      if (stale.length > 0) {
+        appendEvent(journalPath(dir), {
+          seq: state.seq + 1,
+          run: ctx.runId,
+          type: "note",
+          source: "wf resume --ignore-changes",
+          text: `resumed with changed steps ignored: ${stale.join(", ")}`,
+        });
+      }
 
       try {
         if (values.pass) return reportOutcome(answer(ctx, "pass"), dir, ctx.workflow);
         if (values.fail !== undefined) {
           return reportOutcome(answer(ctx, "fail", values.fail), dir, ctx.workflow);
+        }
+        if (values.from !== undefined) {
+          return reportOutcome(rewind(ctx, values.from), dir, ctx.workflow);
         }
         if (state.awaiting && state.awaiting !== "error") {
           fail(`run is waiting on \`${state.awaiting}\` — answer with --pass or --fail "reason"`);
@@ -251,6 +319,12 @@ function main(argv: string[]): void {
       const events = readEvents(journalPath(dir));
       const s = summarize(events);
       process.stdout.write(`\n  ${s.workflow}  ${s.status}\n  ${s.runId}\n`);
+      if (s.intent) process.stdout.write(`\n  intent: ${s.intent}\n`);
+
+      // A ceiling and a broken command are both error pauses, but only one of
+      // them is fixed by editing the workflow file. The pause is written
+      // immediately after the ceiling, so this is the current one, not an old.
+      const ceiling = events.at(-2)?.type === "loop.ceiling" ? events.at(-2) : undefined;
 
       if (s.awaiting && s.awaiting !== "error") {
         // A parked run is read by a human. Show the question, and what to read
@@ -258,6 +332,11 @@ function main(argv: string[]): void {
         const ask = [...events].reverse().find((e) => e.type === "gate.awaiting");
         process.stdout.write(`\n  waiting on ${s.awaiting}`);
         process.stdout.write(typeof ask?.ask === "string" ? `: ${ask.ask}\n` : "\n");
+      } else if (s.awaiting === "error" && ceiling) {
+        process.stdout.write(
+          `\n  ${ceiling.step} stopped after ${ceiling.attempts} attempts (max ${ceiling.max})\n` +
+            `  read what they produced, then raise \`max:\` and \`wf resume\` — or start again\n`,
+        );
       } else if (s.awaiting === "error") {
         process.stdout.write(`\n  stopped on an error — fix it, then \`wf resume\`\n`);
       }
@@ -358,7 +437,9 @@ function main(argv: string[]): void {
           "    wf list                       workflows in this repo",
           "    wf validate <name|file>       parse and check, no execution",
           "    wf run <name|file>            start a run",
+          `    wf run <name> --intent "…"    start one against a particular job`,
           "    wf resume [--pass|--fail why] continue a parked run",
+          "    wf resume --from <step>       redo a step, and everything after it",
           "    wf status                     where is it stuck",
           "    wf report [--out file.html]   write a self-contained HTML page",
           "    wf serve [--port 7777]        browse every run in this directory",

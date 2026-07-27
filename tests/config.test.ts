@@ -17,6 +17,15 @@ test("falls back to built-in providers when there is no config file", () => {
   assert.ok(config.providers.claude);
 });
 
+test("the built-in loop ceiling is low, and a config can move it", () => {
+  // The default is what protects a machine where nobody has written a config,
+  // which is exactly the machine most likely to leave an agent loop running.
+  assert.equal(loadConfig(join(tmpdir(), "definitely-not-here-wf.yaml")).maxAttempts, 3);
+  assert.equal(loadConfig(write("max_attempts: 8\n")).maxAttempts, 8);
+  assert.throws(() => loadConfig(write("max_attempts: 0\n")), /at least 1/);
+  assert.throws(() => loadConfig(write("max_attempts: lots\n")), /whole number/);
+});
+
 test("a nearer config layers over a further one", () => {
   // Global sets the machine default; a repo overrides it without touching it.
   // This is what lets sandbox/ use a fake provider without leaking anywhere.

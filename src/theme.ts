@@ -69,6 +69,9 @@ export const RUN_STYLES = `
 .run-head{margin-bottom:1.5rem}
 .run-head h1{font-size:1.15rem;margin:0 0 .3rem;font-weight:600;letter-spacing:-0.01em}
 .run-meta{color:var(--subtle);font-size:.8rem;font-family:var(--mono)}
+/* The intent is prose, not metadata — the one sentence saying what this run is
+   for, so it reads like a sentence and not like a run id. */
+.run-intent{margin-top:.6rem;font-size:.9rem;color:var(--fg);border-left:2px solid var(--border-strong);padding-left:.65rem}
 
 .notice{
   background:var(--warn-surface);border:1px solid #eddcc0;border-radius:var(--radius);
@@ -132,6 +135,12 @@ li.jump .node{border-style:dashed;border-color:var(--bad);color:var(--bad);backg
   color:var(--bad);font-size:.76rem;display:inline-block;padding:.1rem 0;
 }
 .jump-label .to{font-family:var(--mono);font-weight:600}
+
+/* A ceiling ends the loop the jump started. Amber, not red: the run is parked
+   waiting on a person, which is the same thing a human gate means. */
+li.ceiling::before{border-left-color:var(--warn)}
+li.ceiling .node{border-color:var(--warn);color:var(--warn);background:var(--warn-surface)}
+li.ceiling .jump-label{color:var(--warn)}
 `;
 
 export const escape = (s: string): string =>

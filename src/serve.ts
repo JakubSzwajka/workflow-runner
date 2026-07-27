@@ -98,6 +98,13 @@ const LAYOUT_STYLES = `
 .runs .top{display:flex;align-items:center;gap:.4rem;justify-content:space-between}
 .runs .wf{font-weight:600;font-size:.85rem}
 .runs .rid{font-family:var(--mono);font-size:.68rem;color:var(--subtle);margin-top:.15rem}
+/* Ten runs of the same workflow look identical without this. The intent is
+   what actually tells them apart, so it goes in the list. */
+.runs .int{
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
+  font-size:.72rem;color:var(--muted);margin-top:.2rem;
+}
+.runs a.on .int{color:rgba(255,255,255,.75)}
 .runs .when{font-size:.68rem;color:var(--subtle)}
 .runs a.on .badge.paused{background:transparent;border-color:rgba(255,255,255,.3);color:#f0c980}
 .runs a.on .badge.finished{background:transparent;border-color:rgba(255,255,255,.3);color:#7fd6a2}
@@ -250,6 +257,7 @@ function page(title: string, runs: RunEntry[], selected: string | undefined, bod
       <span class="top"><span class="wf">${escape(r.summary.workflow)}</span>
       <span class="badge ${r.summary.status}">${r.summary.status}</span></span>
       <span class="rid">${escape(r.id)}</span>
+      ${r.summary.intent ? `<span class="int">${escape(r.summary.intent)}</span>` : ""}
       <span class="when">${ago(r.summary.started, now)}</span>
     </a></li>`,
           )

@@ -33,8 +33,16 @@ steps:
   - id: agent-path
     run: >-
       repo=$PWD; cd sandbox && rm -rf .wf/runs && touch .fail-critique
-      && node "$repo/src/cli.ts" run sdlc | grep -q "reading critique.md"
+      && node "$repo/src/cli.ts" run sdlc --intent "make the fake feature work"
+      | grep -q "reading critique.md"
       && echo "retry read the rejection"
+
+  # A workflow that declares `intent:` must refuse to start without one — the
+  # check is that it fails *before* spending anything, not that it fails.
+  - id: intent-required
+    run: >-
+      repo=$PWD; cd sandbox && node "$repo/src/cli.ts" run sdlc 2>&1
+      | grep -q "needs an intent" && echo "sdlc demands an intent"
 
   - id: looks-right
     ask: did the demo jump back to prepare (attempt 2) and then park at review?

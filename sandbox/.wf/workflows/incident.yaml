@@ -10,12 +10,19 @@
 
 name: incident
 
+# The one thing you always know at the start of an outage, and the one thing
+# every step here needs: the symptom you are chasing.
+#
+#   wf run incident --intent "checkout 500s for EU customers since 14:10"
+intent: what is broken, in a sentence
+
 steps:
   - id: assess
     agent: >
-      Establish blast radius and when this started. Check health endpoints, recent
-      deploys, and error rates. Write a timeline to timeline.md — what is broken,
-      since when, and what still works.
+      Establish blast radius and when this started, taking the intent as the reported
+      symptom rather than the diagnosis. Check health endpoints, recent deploys, and
+      error rates. Write a timeline to timeline.md — what is broken, since when, and
+      what still works.
     produce: timeline.md
 
   - id: diagnose
@@ -25,6 +32,9 @@ steps:
       unexplained — a cause that covers only the loudest symptom is not the cause.
     produce: cause.md
     on_fail: assess
+    # Tighter than elsewhere on purpose. During an outage, two rounds of "that
+    # is not the cause" is the point at which a person should be looking.
+    max: 2
 
   - id: mitigate
     agent: Using cause.md, make the smallest change that stops the bleeding. Nothing else.

@@ -22,6 +22,8 @@ type Row = {
   artifacts?: string[];
   /** Set when this row sent the thread backwards — rendered as its own arc. */
   jumpTo?: string;
+  /** Set when the loop this row ends ran out of attempts. */
+  ceiling?: { step: string; attempts: number; max: number };
 };
 
 /**
@@ -90,6 +92,20 @@ export function rowsFrom(events: Event[]): Row[] {
         }
         break;
       }
+      case "loop.ceiling": {
+        // The refused attempt never started, so it has no row of its own. The
+        // ceiling belongs at the end of the loop — after the jump that would
+        // have gone round again — which is wherever the timeline has got to.
+        const row = rows.at(-1);
+        if (row) {
+          row.ceiling = {
+            step,
+            attempts: typeof e.attempts === "number" ? e.attempts : row.attempt,
+            max: typeof e.max === "number" ? e.max : 0,
+          };
+        }
+        break;
+      }
       case "gate.awaiting":
         rows.push({
           step,
@@ -120,6 +136,8 @@ export type Summary = {
   workflow: string;
   status: "finished" | "halted" | "paused" | "running";
   awaiting?: string;
+  /** What the run was started to do, when it was started with one. */
+  intent?: string;
   started?: string;
   ms: number;
 };
@@ -142,6 +160,7 @@ export function summarize(events: Event[]): Summary {
     workflow: typeof first?.workflow === "string" ? first.workflow : "unknown",
     status,
     awaiting: paused && typeof last?.awaiting === "string" ? last.awaiting : undefined,
+    intent: typeof first?.intent === "string" && first.intent.trim() !== "" ? first.intent : undefined,
     started,
     ms,
   };
@@ -197,15 +216,22 @@ export function runBody(events: Event[], prefix = ""): string {
       </li>`;
 
       // A backward jump gets its own row, so the loop is visible as a shape
-      // rather than buried in a sentence.
-      if (!r.jumpTo) return [step];
-      return [
-        step,
-        `      <li class="jump">
+      // rather than buried in a sentence. So does the ceiling that ends one.
+      const arcs: string[] = [];
+      if (r.jumpTo) {
+        arcs.push(`      <li class="jump">
         <span class="node">↑</span>
         <span class="jump-label">back to <span class="to">${escape(r.jumpTo)}</span></span>
-      </li>`,
-      ];
+      </li>`);
+      }
+      if (r.ceiling) {
+        const c = r.ceiling;
+        arcs.push(`      <li class="jump ceiling">
+        <span class="node">⏱</span>
+        <span class="jump-label"><span class="to">${escape(c.step)}</span> stopped after ${c.attempts} attempt${c.attempts === 1 ? "" : "s"} — max ${c.max}</span>
+      </li>`);
+      }
+      return [step, ...arcs];
     })
     .join("\n");
 
@@ -217,16 +243,23 @@ export function runBody(events: Event[], prefix = ""): string {
           .join(`<span class="sep">·</span>`)}</div>`
       : "";
 
+  // A ceiling is an error pause, but not one you fix by fixing a command.
+  const stopped = rows.at(-1)?.ceiling;
   const notice = !s.awaiting
     ? ""
-    : s.awaiting === "error"
-      ? `<div class="notice"><strong>Stopped on an error.</strong> Fix the cause, then <code>wf resume</code>.</div>`
-      : `<div class="notice"><strong>Waiting on ${escape(s.awaiting)}.</strong>
+    : s.awaiting === "error" && stopped
+      ? `<div class="notice"><strong>${escape(stopped.step)} stopped after ${stopped.attempts} attempt${stopped.attempts === 1 ? "" : "s"}.</strong>
+       Read what they produced, then raise <code>max:</code> and <code>wf resume</code> — or start again with what you learned.${toRead}</div>`
+      : s.awaiting === "error"
+        ? `<div class="notice"><strong>Stopped on an error.</strong> Fix the cause, then <code>wf resume</code>.</div>`
+        : `<div class="notice"><strong>Waiting on ${escape(s.awaiting)}.</strong>
        Answer with <code>wf resume --pass</code> or <code>wf resume --fail "reason"</code>.${toRead}</div>`;
+
+  const intent = s.intent ? `\n    <div class="run-intent">${escape(s.intent)}</div>` : "";
 
   return `  <div class="run-head">
     <h1>${escape(s.workflow)} <span class="badge ${s.status}">${s.status}</span></h1>
-    <div class="run-meta">${escape(s.runId)} · ${seconds(s.ms)} · ${rows.length} step${rows.length === 1 ? "" : "s"}</div>
+    <div class="run-meta">${escape(s.runId)} · ${seconds(s.ms)} · ${rows.length} step${rows.length === 1 ? "" : "s"}</div>${intent}
   </div>
   ${notice}
   <ol class="steps">
