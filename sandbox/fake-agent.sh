@@ -5,10 +5,15 @@
 #   - answers PASS in verdict.txt, which is what the preamble demands
 #   - echoes what it was handed, so you can see the preamble and retry context
 #   - blocks on demand: create .fail-<step> and it answers BLOCK the first time
+#   - ignores the contract on demand: .silent-<step> writes no verdict at all
 #
-# The BLOCK case exits 0 on purpose. That is the failure the verdict contract
-# exists for — a model that finds a blocking problem, says so, and still exits
-# 0 because the CLI ran fine. The runner catches it by reading the answer.
+# Both failure modes exit 0 on purpose, because that is the failure the verdict
+# contract exists for — a model that finds a blocking problem, says so in prose,
+# and still exits 0 because the CLI ran fine. The runner catches it by reading
+# the answer instead of the exit code.
+#
+# .silent-<step> is the other half: a provider that ignores the instruction
+# entirely. Silence is not consent, so that step fails too.
 #
 # The step name is the directory two levels up from $WF_STEP_DIR:
 #   .wf/runs/<id>/steps/<step>/<attempt>
@@ -31,6 +36,14 @@ if [ -f "$WF_STEP_DIR/prompt.txt" ]; then
     echo "written by $step on $(basename "$WF_STEP_DIR")" > "$WF_STEP_DIR/$f"
     echo "[$step]   wrote $f"
   done
+fi
+
+# Ignore the verdict contract entirely, so you can watch the runner refuse to
+# read silence as success. Sticky rather than one-shot: a provider that does not
+# follow the instruction does not start following it on the second attempt.
+if [ -f "$here/.silent-$step" ]; then
+  echo "[$step] (writing no verdict at all)"
+  exit 0
 fi
 
 # Block once if asked to, so you can watch a loop without editing anything.

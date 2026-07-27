@@ -37,6 +37,24 @@ steps:
       | grep -q "reading critique.md"
       && echo "retry read the rejection"
 
+  # The bug this whole contract exists for. The critique answers BLOCK and exits
+  # **0** — before verdicts, that ran to `completed` having built nothing. The
+  # assertion is the backward jump, from a step whose exit code said success.
+  - id: prose-refusal
+    run: >-
+      repo=$PWD; cd sandbox && rm -rf .wf/runs && touch .fail-critique
+      && node "$repo/src/cli.ts" run sdlc --intent "make the fake feature work"
+      | grep -q "answered BLOCK"
+      && echo "a verdict beat the exit code"
+
+  # And the provider that ignores the instruction. Silence must not read as
+  # success either, or the contract only holds for agents that cooperate.
+  - id: silent-provider
+    run: >-
+      repo=$PWD; cd sandbox && rm -rf .wf/runs && touch .silent-orient
+      && node "$repo/src/cli.ts" run sdlc --intent "make the fake feature work"
+      | grep -q "wrote no verdict"; ok=$?; rm -f .silent-orient; exit $ok
+
   # A workflow that declares `intent:` must refuse to start without one — the
   # check is that it fails *before* spending anything, not that it fails.
   - id: intent-required
