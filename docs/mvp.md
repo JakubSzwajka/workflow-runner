@@ -1,7 +1,7 @@
 # MVP
 
 **Status: built, and since extended with [agent steps](agents.md).** TypeScript, one runtime
-dependency (`yaml`), 46 tests, no build step — see [install.md](install.md).
+dependency (`yaml`), no build step — see [install.md](install.md).
 
 This document records the *first* scope and why it was cut that way. What runs today is a
 superset: `agent:`, `provider:` and `produce:` were added once the shell mechanics held.
@@ -91,7 +91,7 @@ without changing anything else.
 
 **Cutting the agent adapter from v1 was the right call.** The mechanics got proven with `test`
 and `echo`; when `agent:` arrived it was a command built from config, down the same code path.
-The suite still runs in 250ms with no API call.
+The suite still makes no API call.
 
 Postponed fields produce a *named* error rather than "unknown field", so they don't creep back
 in one workflow at a time:
@@ -107,19 +107,12 @@ wf: invalid workflow:
 
 ## The shape of the code
 
-```
-src/schema.ts    parse + validate. Pure functions, no I/O
-src/config.ts    provider config — how `agent:` becomes a command
-src/journal.ts   append, read, and replay events → State
-src/shell.ts     process spawning
-src/run.ts       the executor loop
-src/report.ts    events → HTML. Imports nothing from the runner
-src/serve.ts     routing over the journal. Imports nothing from the runner either
-src/ui/          markup, styles and the client script for the served page
-src/cli.ts       argument parsing, seven commands
-```
+Flat `src/`, one file per job — the current list is the layout table in
+[README.md](../README.md#layout). Two properties of that shape were decided here and still
+hold: **`report.ts` and `serve.ts` import nothing from the runner**, and `schema.ts` is pure
+functions with no I/O.
 
-`replay()` is the only clever part, and it's ~50 lines: fold events forward, `step.finished`
+`replay()` is the only clever part: fold events forward, `step.finished`
 advances the cursor, `step.failed` with a `jump_to` rewinds it, a trailing `run.paused` sets
 `awaiting`. **`wf run` on a fresh journal and `wf resume` on a half-finished one enter the
 identical loop** — resuming isn't a feature, it's what happens when the journal isn't empty.
@@ -128,11 +121,8 @@ identical loop** — resuming isn't a feature, it's what happens when the journa
 
 ## What's next
 
-1. **Publishing** — a package name and a version policy. See
-   [open-questions.md](open-questions.md).
-2. **Whether `on_fail` may point forwards** — it can today, which is usually a mistake and
-   occasionally the point.
-3. **`handoff.md`** — still inert; one-shot steps mean the wall is rarely reached.
+Tracked in one place — [open-questions.md](open-questions.md). Restating it here is how two
+lists drift apart.
 
 The loop ceiling and cache invalidation that stood here are done: `max:` with a config default
 of 3, and a `def` hash on `step.finished` that makes `wf resume` refuse to carry on with a

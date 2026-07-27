@@ -121,10 +121,11 @@ wf: invalid workflow:
 | `src/shell.ts` | process spawning |
 | `src/run.ts` | the executor loop, preamble, `produce:` assertion |
 | `src/theme.ts` | the seam onto `ui/` — what a standalone report needs, and nothing more |
+| `src/markdown.ts` | a small Markdown renderer, so agent output reads as prose in the drawer |
 | `src/ui/` | markup, styles and the client script for the served page |
 | `src/report.ts` | events → HTML. **Imports nothing from the runner** |
 | `src/serve.ts` | routing and the filesystem. Also imports nothing from the runner |
-| `src/cli.ts` | argument parsing, seven commands |
+| `src/cli.ts` | argument parsing and the commands |
 
 Inside `src/ui/`, the split that matters is which of the two viewers a file is for.
 `styles/base.ts` and `styles/timeline.ts` are shared, so `wf report` ships them inline;
@@ -191,6 +192,10 @@ override the machine-wide default without renaming anything. Definitions can be 
 never are — a global workflow still writes its journal into the repo you're standing in, which
 is why the tool never has to work out "which repo is this".
 
+Inside a run, **every attempt gets its own directory** — `.wf/runs/<id>/steps/<step>/<n>/` with
+the command, the prompt and the output. Nothing is overwritten, so a failed attempt stays
+readable as evidence next to the one that worked.
+
 Paths still work everywhere a name does. Details in
 [docs/using-in-a-repo.md](docs/using-in-a-repo.md).
 
@@ -214,21 +219,9 @@ what else was checked.
 
 ## What's next
 
-1. **Publishing.** Local install is solved; a package name and a version policy are not. See
-   [docs/open-questions.md](docs/open-questions.md).
-2. **Whether `on_fail` may point forwards.** It currently can, which is usually a mistake and
-   occasionally exactly what you want. Waiting for a real workflow to settle it.
-
----
-
-## Three things it gets right
-
-1. **A pause is not a prompt.** An `ask:` step writes `awaiting` to the journal and the process
-   *exits*. `wf resume` picks it up hours later. A run doesn't die when you close the laptop.
-2. **Every attempt gets a directory** — `.wf/runs/<id>/steps/<step>/<n>/` with the command and its
-   output. Nothing is overwritten, so a failed attempt stays readable as evidence.
-3. **Resume replays the journal.** Finished steps aren't re-run; execution restarts at the
-   first step the journal doesn't show finishing.
+What is decided and what deliberately isn't, in one place:
+[docs/open-questions.md](docs/open-questions.md). Publishing to a registry is the open one that
+matters — local install already works.
 
 ---
 

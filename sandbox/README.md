@@ -24,7 +24,7 @@ fake agent produces. The real command lines are kept as comments there for when 
 
 ## The fake agent
 
-`fake-agent.sh` does three things:
+`fake-agent.sh`:
 
 - **writes whatever the preamble said it MUST produce** — so `produce:` is satisfied without you
   scripting each step

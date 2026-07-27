@@ -56,9 +56,10 @@ not a behaviour the model has to comply with. It is the absence of a running pro
 
 Two things fall out of that, both of which the design was otherwise going to have to work for:
 
-- **Agent-agnostic for free.** An adapter is roughly twenty lines. The only real requirement
-  is that an agent supports headless one-shot invocation — anything interactive-only cannot be
-  a step, and that is the actual compatibility boundary.
+- **Agent-agnostic for free.** An adapter turned out not to be a thing that needed writing —
+  a provider is one line of config naming a command. The only real requirement is that an agent
+  supports headless one-shot invocation; anything interactive-only cannot be a step, and that is
+  the actual compatibility boundary.
 - **The context wall stops being a problem.** Each step starts fresh; continuity lives in the
   journal and in files on disk, not in a conversation that grows until it dies.
 
@@ -69,8 +70,10 @@ from it.
 
 ## Principles
 
-**Gates are the only stoppers.** Steps do work. Gates decide whether the thread continues.
-Keeping those separate is what keeps the format small.
+**Only a step stops the thread.** This started as "gates are a separate concept", and the
+runner disagreed: a gate was only ever a step whose output is a decision, so `ask:` became one
+of the three things a step can do. Four nouns collapsed to one, and the format got smaller
+rather than larger.
 
 **The human checkpoint is a first-class step, not an interruption.** Blocking on review is
 the point. The runner's job is to make stopping cheap and resuming free — not to route around
@@ -85,8 +88,9 @@ naturally: many readers, one conclusion. Building does not. Parallel builders pr
 that no gate ever saw.
 
 **A run must survive the context wall.** Long threads always lose their context eventually —
-unless no thread is long. One-shot steps mean the wall is rarely reached at all; `handoff.md`
-is the fallback for a single step that is genuinely too big, not the primary answer.
+unless no thread is long. One-shot steps mean the wall is rarely reached at all: continuity
+lives in the journal and in files on disk, so a step that is genuinely too big is a step that
+wants splitting, not a bigger window.
 
 **Descriptive before enforcing.** A workflow file that documents how work actually flows is
 already useful. Making it *bite* — blocking commits, failing runs — is a later, separate

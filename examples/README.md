@@ -6,7 +6,7 @@ size, and one that disagrees with it.
 | File | What it's for |
 |---|---|
 | [demo.yaml](demo.yaml) | **start here** — 5 shell steps, runs with no setup |
-| [sdlc.yaml](sdlc.yaml) | the full thing: a ticket → an open PR, 12 steps, all three kinds |
+| [sdlc.yaml](sdlc.yaml) | the full thing: a ticket → an open PR, all three kinds of step |
 | [incident.yaml](incident.yaml) | the counter-example: what to do when stopping to think is wrong |
 
 ## Start with demo
@@ -76,5 +76,5 @@ touch .fail-critique     # make the critique loop fire
 wf run sdlc --intent "add a per-tenant rate limit"
 ```
 
-Real control flow, no cost. That's how `sdlc.yaml` was verified — both loops, both gates,
-twenty rows in the report.
+Real control flow, no cost. That's how `sdlc.yaml` was verified — both loops, both gates, end
+to end.
