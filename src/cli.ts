@@ -234,6 +234,17 @@ function main(argv: string[]): void {
       writeFileSync(join(dir, "workflow.json"), `${JSON.stringify({ path, runId }, null, 2)}\n`);
       process.stdout.write(`\n  ${workflow.name}  →  ${join(RUNS, runId)}\n`);
       if (intent) process.stdout.write(`  intent: ${intent}\n`);
+
+      // The runner can make an agent answer; it cannot make the answer true.
+      // A model that writes PASS over work it did not do clears every check
+      // here, and the only thing that catches it is a human being asked. Say so
+      // when there is nobody to ask — descriptive, not blocking.
+      if (workflow.steps.some((s) => s.agent) && !workflow.steps.some((s) => s.ask)) {
+        process.stdout.write(
+          `\n  !  no human gate — nothing here can stop an agent that is confidently wrong\n` +
+            `     add an \`ask:\` step where a "no" is cheapest\n`,
+        );
+      }
       process.stdout.write("\n");
       const ctx: RunContext = {
         dir,

@@ -27,7 +27,14 @@ function project() {
   const fake = join(cwd, "fake-agent.sh");
   writeFileSync(
     fake,
-    ['#!/bin/bash', 'printf "%s" "$1" > "$WF_STEP_DIR/seen-prompt.txt"', 'echo drafted > "$WF_STEP_DIR/plan.md"'].join("\n"),
+    [
+      "#!/bin/bash",
+      'printf "%s" "$1" > "$WF_STEP_DIR/seen-prompt.txt"',
+      'echo drafted > "$WF_STEP_DIR/plan.md"',
+      // What a compliant agent does with the preamble's last paragraph. Without
+      // it the step fails, which is the point of the contract.
+      'echo PASS > "$WF_STEP_DIR/verdict.txt"',
+    ].join("\n"),
   );
   chmodSync(fake, 0o755);
   mkdirSync(join(cwd, ".wf"), { recursive: true });
