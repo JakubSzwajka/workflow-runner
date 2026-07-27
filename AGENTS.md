@@ -54,7 +54,7 @@ docs/using-in-a-repo.md where workflows live: repo vs global, and .gitignore
 docs/agents.md         agent steps: providers, the preamble, artifacts
 src/                   schema, journal, config, shell, run, report, cli
 tests/                 node:test; fixtures/ holds hand-written journals
-examples/              demo.yaml (shell, runnable) and agentic.yaml (the canonical shape)
+examples/              demo.yaml (runnable, no setup), sdlc.yaml (the full one), incident.yaml
 skills/                Claude Code skill, symlinked into ~/.claude/skills
 ```
 

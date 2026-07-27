@@ -196,6 +196,6 @@ what else was checked.
 - [docs/prior-art.md](docs/prior-art.md) — what already exists, and the gap that's left
 - [docs/open-questions.md](docs/open-questions.md) — what is settled, and what is deliberately not
 - [docs/agents.md](docs/agents.md) — agent steps: providers, the preamble, artifacts, retries
-- [examples/](examples/) — six workflows, all validating
+- [examples/](examples/) — demo (runnable), sdlc (the full one), incident (the counter-example)
 - [skills/](skills/) — the Claude Code skill, and how it's symlinked in
 - [AGENTS.md](AGENTS.md) — routing map for agents working in this repo

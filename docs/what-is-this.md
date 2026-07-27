@@ -165,4 +165,4 @@ About fifteen seconds, and it's the entire idea.
 | [../VISION.md](../VISION.md) | why it exists and what it refuses to become |
 | [prior-art.md](prior-art.md) | Goose, LangGraph, Temporal, and the gap they leave |
 | [open-questions.md](open-questions.md) | what's deliberately undecided |
-| [../examples/](../examples/) | six workflows, all validating |
+| [../examples/](../examples/) | demo, sdlc, and incident |

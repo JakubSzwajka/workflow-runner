@@ -16,6 +16,14 @@ steps:
   - id: test
     run: npm test
 
+  # Four examples once drifted into a format the runner had stopped accepting,
+  # and nothing noticed. Now something does.
+  - id: examples
+    run: for f in examples/*.yaml; do node src/cli.ts validate "$f" > /dev/null || { echo "INVALID $f"; exit 1; }; done && echo "all examples valid"
+
+  - id: docs-links
+    run: for f in README.md AGENTS.md VISION.md docs/*.md examples/README.md skills/README.md; do d=$(dirname "$f"); grep -ohE '\]\([^)#][^)]*\)' "$f" | sed 's/](//;s/)$//' | grep -v '^http' | while read l; do [ -e "$d/${l%%#*}" ] || { echo "BROKEN $f -> $l"; exit 1; }; done; done && echo "all links resolve"
+
   - id: demo
     run: repo=$PWD; d=$(mktemp -d); cp examples/demo.yaml "$d/"; cd "$d" && node "$repo/src/cli.ts" run demo.yaml
 
