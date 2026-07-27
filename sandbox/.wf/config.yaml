@@ -1,19 +1,35 @@
 # Repo-level config: shadows ~/.wf/config.yaml for anything run from here.
+# Your real providers are untouched outside this directory.
 #
-# Full paths, not names: `wf` spawns through `sh -c`, which does not load your
-# shell aliases. `claude` and `codex` resolve to nothing there.
+# Everything here is fake on purpose. Two things depend on it:
 #
-# Headless flags are mandatory. Without `-p` / `exec` the CLI opens an
-# interactive session and the run hangs forever with nobody watching.
+#   - the sandbox's promise that driving the CLI by hand costs nothing
+#   - `wf run check`, whose `agent-path` step runs sdlc from here and greps for
+#     output only fake-agent.sh produces
 #
-# The permission flags are what let the agent write files at all — without them
-# every `produce:` assertion fails because nothing got written.
+# `default_provider: claude` pointed at a real binary for a while, which quietly
+# broke both — a hand-run of `wf run sdlc` here spent real money, and the check
+# was grepping real model output for a string it would never contain.
 
-default_provider: claude
+default_provider: fake
 
 providers:
-  claude: /opt/homebrew/bin/claude --dangerously-skip-permissions -p {prompt}
-  codex: /opt/homebrew/bin/codex --yolo exec {prompt}
-
-  # Costs nothing. `wf run check` uses this.
   fake: ./fake-agent.sh {prompt}
+
+  # Named by the examples (`provider: codex` on the critique steps), so they
+  # have to be fake here too or the examples reach a real CLI.
+  claude: ./fake-agent.sh {prompt}
+  codex: ./fake-agent.sh {prompt}
+
+# To drive the sandbox with real CLIs for one session, put these back — knowing
+# that every agent step then costs money and writes to disk:
+#
+#   claude: /opt/homebrew/bin/claude --dangerously-skip-permissions -p {prompt}
+#   codex: /opt/homebrew/bin/codex --yolo exec {prompt}
+#
+# Full paths, not names: `wf` spawns through `sh -c`, which does not load your
+# shell aliases — `claude` and `codex` resolve to nothing there. The headless
+# flags are mandatory: without `-p` / `exec` the CLI opens an interactive
+# session and the run hangs forever with nobody watching. The permission flags
+# are what let the agent write files at all — without them every `produce:`
+# assertion fails because nothing got written.

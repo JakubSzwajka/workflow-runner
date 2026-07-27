@@ -11,9 +11,13 @@ wf run sdlc
 
 ## Why it works without touching your setup
 
-`sandbox/.wf/config.yaml` points every provider at `./fake-agent.sh`, and a repo config shadows
-`~/.wf/config.yaml`. So a `claude` or `codex` step run from here never reaches a real CLI, and
-your global config is untouched the moment you `cd` out.
+`sandbox/.wf/config.yaml` points **every** provider at `./fake-agent.sh` — `fake`, `claude` and
+`codex` alike — and a repo config shadows `~/.wf/config.yaml`. So a `claude` or `codex` step run
+from here never reaches a real CLI, and your global config is untouched the moment you `cd` out.
+
+If you edit that config to point at real binaries, everything below starts costing money and
+writing to disk, and `wf run check` breaks — its `agent-path` step greps for output only the
+fake agent produces. The real command lines are kept as comments there for when you want them.
 
 ## The fake agent
 
