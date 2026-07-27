@@ -195,6 +195,7 @@ what else was checked.
 - [docs/using-in-a-repo.md](docs/using-in-a-repo.md) — where workflows live, repo vs global
 - [docs/prior-art.md](docs/prior-art.md) — what already exists, and the gap that's left
 - [docs/open-questions.md](docs/open-questions.md) — what is settled, and what is deliberately not
-- [examples/](examples/) — one that runs, four design sketches
+- [docs/agents.md](docs/agents.md) — agent steps: providers, the preamble, artifacts, retries
+- [examples/](examples/) — six workflows, all validating
 - [skills/](skills/) — the Claude Code skill, and how it's symlinked in
 - [AGENTS.md](AGENTS.md) — routing map for agents working in this repo

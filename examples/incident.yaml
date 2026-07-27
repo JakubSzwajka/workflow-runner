@@ -1,55 +1,43 @@
 # Something is broken right now.
 #
-# The interesting part is what is MISSING: no decide step, and the human gate
-# sits at the END. During an outage, stopping the bleed outranks the checkpoint.
+# Two things worth noticing, both about where the human is NOT:
 #
-# The other interesting part: write_up produces its artifact while the thread is
-# still running, not after. Incident threads are the ones most likely to be
-# interrupted, and a post-mortem reconstructed from memory is worth much less
-# than one written live.
+#   - there is no checkpoint before `mitigate`. During an outage, stopping the
+#     bleed outranks the checkpoint.
+#   - the write-up happens while the thread is still live, not after. Incident
+#     threads are the ones most likely to be interrupted, and a post-mortem
+#     reconstructed from memory is worth much less than one written as it went.
 
 name: incident
 
 steps:
-  assess:
-    do: establish blast radius and when it started
-    produce: timeline
-    done_when: you can say what is broken and since when
+  - id: assess
+    agent: >
+      Establish blast radius and when this started. Check health endpoints, recent
+      deploys, and error rates. Write a timeline to timeline.md — what is broken,
+      since when, and what still works.
+    produce: timeline.md
 
-  diagnose:
-    do: find the cause, not a plausible story about the cause
-    produce: root cause
-    gate: explains_everything
+  - id: diagnose
+    agent: >
+      Read timeline.md. Find the cause, not a plausible story about the cause.
+      Write it to cause.md. Exit 1 if any symptom in the timeline is left
+      unexplained — a cause that covers only the loudest symptom is not the cause.
+    produce: cause.md
+    on_fail: assess
 
-  fix:
-    do: stop the bleeding
-    produce: change
+  - id: mitigate
+    agent: Using cause.md, make the smallest change that stops the bleeding. Nothing else.
 
-  verify:
-    do: confirm recovery from outside the system
-    produce: evidence
-    gate: recovered
-
-  write_up:
-    do: record what happened while it is still fresh
-    produce: post-mortem
-
-  follow_up:
-    do: turn each prevention item into a real ticket
-    produce: tickets
-    gate: human_approval
-
-gates:
-  explains_everything:
-    ask: does this cause account for every symptom, or only the loudest one
-    on_fail: back to diagnose
-
-  recovered:
+  - id: verify
     run: ./scripts/healthcheck.sh
-    on_fail: back to fix
+    on_fail: mitigate
 
-  human_approval:
-    ask: are these the right follow-ups to file
+  - id: write-up
+    agent: >
+      Write the post-mortem to postmortem.md from timeline.md and cause.md:
+      timeline, root cause, blast radius, the fix, and what would prevent it.
+    produce: postmortem.md
 
-paths:
-  default: [assess, diagnose, fix, verify, write_up, follow_up]
+  - id: follow-up
+    ask: are these the right prevention items to file as tickets?

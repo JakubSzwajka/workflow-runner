@@ -19,7 +19,7 @@ this points at.
 
 ## State of the repo
 
-Works. TypeScript, one runtime dependency (`yaml`), 42 tests, **no build step** — Node strips
+Works. TypeScript, one runtime dependency (`yaml`), 46 tests, **no build step** — Node strips
 types natively.
 
 ```bash

@@ -1,47 +1,44 @@
 # Answering a question, not shipping a change.
 #
-# Two things separate this from feature.yaml:
-#   - the human gate is at the FRONT. A badly framed question wastes all the
-#     work downstream, so the checkpoint buys the most there.
-#   - it produces a document and stops. No commit, no merge, nothing to deploy.
+# The human gate sits at the FRONT. A badly framed question wastes everything
+# downstream, so the checkpoint buys the most before any work happens rather
+# than after. The run ends with a document; nothing is committed or deployed.
 
 name: research
 
 steps:
-  frame:
-    do: turn the question into something answerable
-    produce: the question, sharpened
-    done_when: you can say what evidence would settle it
-    gate: worth_asking
+  - id: frame
+    agent: >
+      Turn the question in QUESTION.md into something answerable. Write question.md
+      saying what is actually being asked and what evidence would settle it. If the
+      question cannot be settled by evidence, say so and exit 1.
+    produce: question.md
 
-  gather:
-    do: collect evidence from primary sources
-    produce: sources
-    done_when: every claim traces to something real
+  - id: worth-asking
+    ask: is this the question actually worth answering?
+    on_fail: frame
 
-  probe:
-    do: attack the emerging answer from a different angle
-    produce: findings
-    done_when: you have looked for what contradicts it, not only what supports it
+  - id: gather
+    agent: >
+      Using question.md, collect evidence from primary sources — docs, code, specs,
+      not summaries of them. Write sources.md, every claim with where it came from.
+    produce: sources.md
 
-  synthesize:
-    do: write the answer with its uncertainty intact
-    produce: document
-    done_when: it says what is known, what is suspected, and what is not known
-    gate: sources_cited
+  - id: probe
+    agent: >
+      Read sources.md and attack the emerging answer. Look for what contradicts it,
+      what is missing, and who disagrees — not for what supports it. Write
+      counterpoints.md. Exit 1 if the evidence does not actually settle the question.
+    produce: counterpoints.md
+    on_fail: gather
 
-  present:
-    do: hand it over in a form worth reading
-    produce: summary
+  - id: synthesize
+    agent: >
+      Write answer.md from sources.md and counterpoints.md. Say what is known, what
+      is suspected, and what is not known — keep the uncertainty, do not round it off.
+      Every claim points at a source.
+    produce: answer.md
 
-gates:
-  worth_asking:
-    ask: is this the question actually worth answering
-
-  sources_cited:
-    ask: does every claim point at something real, or does some of it rest on vibes
-    on_fail: back to gather
-
-paths:
-  default: [frame, gather, probe, synthesize, present]
-  quick:   [frame, gather, synthesize, present]
+  - id: read-it
+    ask: does the answer hold up, and does it actually answer the question?
+    on_fail: synthesize

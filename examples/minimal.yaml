@@ -1,26 +1,18 @@
-# The smallest thing that is still a workflow.
+# The smallest thing that is still a workflow: a command, a check that can
+# send you back, and a human before anything irreversible.
 
 name: minimal
 
 steps:
-  explore:
-    do: understand the current state
-    produce: notes
-    done_when: you can state the problem with file references
+  - id: build
+    run: npm run build
 
-  build:
-    do: make the change
-    produce: [code, tests]
-
-  check:
-    do: prove it works
-    produce: evidence
-    gate: tests_pass
-
-gates:
-  tests_pass:
+  - id: test
     run: npm test
-    on_fail: back to build
+    on_fail: build          # ← the backward jump
 
-paths:
-  default: [explore, build, check]
+  - id: ship-it
+    ask: anything look off before this goes out?
+
+  - id: publish
+    run: npm publish

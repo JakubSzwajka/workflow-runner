@@ -1,7 +1,7 @@
 # MVP
 
 **Status: built, and since extended with [agent steps](agents.md).** TypeScript, one runtime
-dependency (`yaml`), 42 tests, no build step — see [install.md](install.md).
+dependency (`yaml`), 46 tests, no build step — see [install.md](install.md).
 
 This document records the *first* scope and why it was cut that way. What runs today is a
 superset: `agent:`, `provider:` and `produce:` were added once the shell mechanics held.
@@ -109,11 +109,12 @@ wf: invalid workflow:
 
 ```
 src/schema.ts    parse + validate. Pure functions, no I/O
+src/config.ts    provider config — how `agent:` becomes a command
 src/journal.ts   append, read, and replay events → State
-src/shell.ts     the one adapter
+src/shell.ts     process spawning
 src/run.ts       the executor loop
 src/report.ts    events → HTML. Imports nothing from the runner
-src/cli.ts       argument parsing, five commands
+src/cli.ts       argument parsing, six commands
 ```
 
 `replay()` is the only clever part, and it's ~50 lines: fold events forward, `step.finished`

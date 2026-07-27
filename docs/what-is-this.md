@@ -6,12 +6,12 @@ Start here. Everything else in `docs/` assumes you've read this.
 
 ## In one paragraph
 
-You write down a process as a list of steps. Each step either **runs a command** or **asks a
-human**. The tool executes them in order, writes every single thing that happens to a log file,
-and — when it reaches a question — **stops and exits**. Later, in a completely different
-terminal, on a different day, you answer the question and it carries on from exactly where it
-left off. Afterwards you can render the whole thing as a web page: what ran, how long it took,
-what failed, what you decided and why.
+You write down a process as a list of steps. Each step **runs a command**, **prompts an agent**,
+or **asks a human**. The tool executes them in order, writes every single thing that happens to
+a log file, and — when it reaches a question — **stops and exits**. Later, in a completely
+different terminal, on a different day, you answer the question and it carries on from exactly
+where it left off. Afterwards you can render the whole thing as a web page: what ran, how long
+it took, what failed, what you decided and why.
 
 That's it. The rest is consequences.
 
@@ -52,9 +52,7 @@ event. That file is the run. Delete everything else and you could rebuild the st
 
 ---
 
-## What that gives you today
-
-Shell commands only right now. Still useful:
+## What that gives you
 
 **A checklist that actually stops.** Release processes, database migrations, deploys — anything
 where step 4 should not happen until a human has looked at step 3. Encode it once and the
@@ -77,29 +75,46 @@ overwritten.
 
 ---
 
-## What it's built toward
+## And with agent steps
 
-The next step is one more adapter: a step whose `run:` is `claude -p "<prompt>"` instead of
-`npm test`. Everything else already works, which unlocks:
+A step's work can be a prompt instead of a command:
+
+```yaml
+- id: draft
+  agent: write the migration plan
+  produce: plan.md
+- id: critique
+  agent: find blocking problems. write them to findings.md, then exit 1 if any block.
+  produce: findings.md
+  on_fail: draft            # ← the redraft reads findings.md
+- id: sign-off
+  ask: does the plan hold up?
+```
 
 **Agent work with checkpoints that hold.** Every other tool puts the workflow *inside* the
 model's context — the plan is in the prompt, and a gate is an instruction asking the agent to
 stop and wait. That works until the instruction drifts out of attention, or the model decides
-it knows better, or the process dies. Here the control flow is outside: when a gate is reached,
-there is no agent running to overrule.
+it knows better, or the process dies. Here the control flow is outside: when `sign-off` is
+reached there is no agent running to overrule it.
 
 **No context wall.** Each step is a fresh one-shot invocation. Continuity lives in the journal
 and in files on disk, not in a conversation that grows until it collapses. Long work stops
 being a race against the window.
 
-**Mixed agents in one process.** An adapter is about twenty lines. `claude -p` writes the code,
-`codex exec` reviews it, `npm test` proves it — same workflow, no integration work, because
-each is just a command that runs and exits.
+**Mixed agents in one process.** A provider is one line of config. `claude -p` writes the plan,
+`codex exec` reviews it, `npm test` proves it — same workflow, no integration work, because each
+is just a command that runs and exits.
+
+**Proof that the work happened.** `produce:` is checked after the step: exit 0 with a missing
+file counts as a failure. A shell command's exit code means something; a model will cheerfully
+exit 0 having done nothing.
 
 **A workflow you can argue with.** Once the process is a file, you can diff it. You can notice
 that a gate has never once failed, or that one step always needs two attempts, or that the
 critique round hasn't caught anything in six runs. None of that is visible when the process
 lives in your head.
+
+Detail in [agents.md](agents.md).
 
 ---
 
@@ -121,7 +136,7 @@ them can be added later without breaking a workflow written today.
 ## Try it
 
 ```bash
-npm install
+npm install && npm install -g .
 wf run examples/demo.yaml
 ```
 
@@ -142,8 +157,12 @@ About fifteen seconds, and it's the entire idea.
 
 | | |
 |---|---|
-| [mvp.md](mvp.md) | what's built, what's cut, the shape of the code |
+| [agents.md](agents.md) | agent steps: providers, the preamble, artifacts, retries |
+| [using-in-a-repo.md](using-in-a-repo.md) | where workflows live, repo vs global |
+| [install.md](install.md) | global install, no build step |
 | [journal.md](journal.md) | the event log — the contract everything else reads |
+| [mvp.md](mvp.md) | what got built first, and why it was cut that way |
 | [../VISION.md](../VISION.md) | why it exists and what it refuses to become |
 | [prior-art.md](prior-art.md) | Goose, LangGraph, Temporal, and the gap they leave |
 | [open-questions.md](open-questions.md) | what's deliberately undecided |
+| [../examples/](../examples/) | six workflows, all validating |

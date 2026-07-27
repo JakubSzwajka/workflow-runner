@@ -1,64 +1,43 @@
-# The full loop: work that starts from a ticket and ends merged.
+# A change that starts from a ticket and ends merged.
 #
-#   you → orient → decide → plan → build → check → present → record → you
-#
-# The thread is serialized around the human gate at `present`. That is not a
-# bottleneck to route around — it is the reason the workflow is trustworthy.
+# Mixes all three kinds of step. Note where the human gate sits: after the
+# work is proven but before anything is recorded — the last cheap moment to
+# say no.
 
 name: feature
 
 steps:
-  orient:
-    do: understand the current state before proposing anything
-    produce: notes
-    done_when: you can state the problem with file references
+  - id: orient
+    agent: >
+      Read the ticket in TICKET.md and the code it touches. Write what the current
+      behaviour is and where the change belongs, with file:line references, to
+      orient.md. If the ticket is too vague to act on, say so and exit 1.
+    produce: orient.md
 
-  decide:
-    do: surface only the choices that change the outcome
-    produce: a decision
-    done_when: human answered, or the assumption is written down
+  - id: plan
+    agent: >
+      Using orient.md from the previous step, write a short implementation plan to
+      plan.md: what changes, in what order, and what test proves each part.
+    produce: plan.md
 
-  plan:
-    do: write the spec and the task breakdown
-    produce: [spec, tasks]
-    gate: critique
+  - id: critique
+    agent: >
+      Read plan.md. Find blocking problems — wrong layer, missing migration, a step
+      that cannot be tested. Write them to critique.md FIRST, then exit 1 if any are
+      blocking. That file is what the replan will read.
+    produce: critique.md
+    on_fail: plan
 
-  build:
-    do: implement one task at a time, tests alongside
-    produce: [code, tests]
+  - id: implement
+    agent: Carry out plan.md. Write the code and the tests together.
 
-  check:
-    do: prove it works in the real thing, not just in tests
-    produce: evidence
-    gate: tests_pass
-
-  present:
-    do: show the result in a form worth reviewing
-    produce: summary
-    gate: human_approval
-
-  record:
-    do: make the outcome outlive the thread
-    produce: [commit, doc, ticket update]
-
-gates:
-  critique:
-    ask: another pass to find what is wrong with the plan
-    on_fail: back to plan
-
-  tests_pass:
+  - id: test
     run: npm test
-    on_fail: back to build
+    on_fail: implement
 
-  human_approval:
-    ask: is this what you wanted
-    on_fail: back to build
+  - id: review
+    ask: does this do what the ticket asked, in a way you would maintain?
+    on_fail: implement
 
-paths:
-  full:  [orient, decide, plan, build, check, present, record]
-  quick: [orient, build, check, present, record]
-
-handoff:
-  when: context runs low
-  produce: handoff.md
-  contract: a fresh thread continues from this file alone
+  - id: record
+    run: git add -A && git commit -m "$(head -1 TICKET.md)"

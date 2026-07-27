@@ -1,15 +1,24 @@
 # Examples
 
-## Runnable
+All six validate. Check any of them with `wf validate examples/<name>.yaml`.
 
-**[demo.yaml](demo.yaml)** — the only one the runner executes today.
+| File | Steps | Runs with no setup? |
+|---|---|---|
+| [demo.yaml](demo.yaml) | shell only | **yes** — start here |
+| [minimal.yaml](minimal.yaml) | shell + a human gate | yes, in a Node project |
+| [agentic.yaml](agentic.yaml) | agent → agent-critique → human | needs an agent CLI |
+| [feature.yaml](feature.yaml) | all three kinds | needs an agent CLI |
+| [incident.yaml](incident.yaml) | agent-led diagnosis | needs an agent CLI |
+| [research.yaml](research.yaml) | agent-heavy, ends in a document | needs an agent CLI |
+
+## Start here
 
 ```bash
 wf run examples/demo.yaml
 ```
 
-It fails on purpose. `check` jumps back to `prepare`, which runs again as attempt 2, and then
-the run parks at a human gate and the process exits. Answer it in a fresh terminal:
+It fails on purpose: `check` jumps back to `prepare`, which runs again as attempt 2, then the
+run parks at a human gate and the process exits. Answer it in a fresh terminal:
 
 ```bash
 wf resume --fail "wrong colour"   # → jumps back to prepare, parks again
@@ -17,29 +26,40 @@ wf resume --pass                  # → finishes
 wf report                         # → self-contained HTML
 ```
 
-That sequence is the entire thesis in about fifteen seconds.
+Fifteen seconds, and it's the entire thesis.
 
-## Design sketches
+## Trying the agent ones without spending anything
 
-**[minimal.yaml](minimal.yaml)** · **[feature.yaml](feature.yaml)** ·
-**[incident.yaml](incident.yaml)** · **[research.yaml](research.yaml)**
+Point a provider at a script (see [docs/agents.md](../docs/agents.md)):
 
-These use the older format with separate `gates:` and prose `do:` steps. **They do not run.**
-They're kept because the *shapes* are still the interesting part, and because prose steps come
-back with the agent adapter — at which point they become runnable rather than aspirational.
+```yaml
+# ~/.wf/config.yaml
+providers:
+  fake: ./fake-agent.sh {prompt}
+```
 
-### What to look for in them
+```bash
+#!/bin/bash
+echo "$1"                                   # see the full prompt, preamble included
+echo "output" > "$WF_STEP_DIR/plan.md"      # satisfy produce:
+```
 
-**Where the human gate sits is the whole design.** `feature.yaml` puts it before `record`,
-`incident.yaml` puts it last, `research.yaml` puts it first. Each is a claim about where a
-checkpoint buys the most: before you commit, after the bleeding stops, before you waste a day
-answering the wrong question.
+Then `default_provider: fake` and run any of them. You get the real control flow with none of
+the cost, which is also how the agent features here were tested.
 
-**The missing step is a design statement.** `incident.yaml` has no `decide` step — that's the
-claim that during an outage, stopping the bleed outranks the checkpoint.
+## What to look for
 
-**Gates carry the judgment.** *"Does this cause account for every symptom, or only the loudest
-one?"* is a real question a real reviewer asks, not a status flag.
+**Where the human gate sits is the whole design.** `feature.yaml` puts it after the work is
+proven but before anything is recorded. `incident.yaml` puts it last — during an outage,
+stopping the bleed outranks the checkpoint. `research.yaml` puts it *first*, because a badly
+framed question wastes everything downstream.
 
-**Prefer a command over a question where you honestly can.** A `run:` gate costs nothing and
-never gets tired. Save human gates for judgment that needs a human.
+**The missing step is a statement.** `incident.yaml` has no planning checkpoint before
+`mitigate`. That's deliberate, and it's an opinion about outages.
+
+**Critics write before they exit.** Every `on_fail` loop has its critique step produce a file
+*then* exit non-zero — that file is what the retried step reads. A critic that only exits 1
+leaves the redraft blind and you pay for the same mistake twice.
+
+**Prefer a command over a question where you honestly can.** `run: npm test` costs nothing and
+never gets tired. Save `ask:` for judgment that needs a human.
