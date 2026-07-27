@@ -122,16 +122,16 @@ them can be added later without breaking a workflow written today.
 
 ```bash
 npm install
-npm run wf -- run examples/demo.yaml
+wf run examples/demo.yaml
 ```
 
 It fails on purpose, jumps back, retries, and then parks at a question. Close the terminal if
 you like. Then:
 
 ```bash
-npm run wf -- resume --fail "not quite"   # → jumps back, runs again, parks again
-npm run wf -- resume --pass               # → finishes
-npm run wf -- report                      # → open the HTML
+wf resume --fail "not quite"   # → jumps back, runs again, parks again
+wf resume --pass               # → finishes
+wf report                      # → open the HTML
 ```
 
 About fifteen seconds, and it's the entire idea.

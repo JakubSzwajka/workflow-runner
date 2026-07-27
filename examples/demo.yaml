@@ -1,6 +1,6 @@
 # A workflow you can actually run:
 #
-#   npm run wf -- run examples/demo.yaml
+#   wf run examples/demo.yaml
 #
 # `check` deliberately fails the first time and jumps BACK to `prepare`, so you
 # get to watch the two things that make this more than a shell script: the
@@ -8,8 +8,8 @@
 #
 # After it parks, close the terminal if you like. Then:
 #
-#   npm run wf -- resume --pass
-#   npm run wf -- report
+#   wf resume --pass
+#   wf report
 
 name: demo
 

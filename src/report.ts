@@ -7,7 +7,7 @@
  *
  * tests/report.test.ts enforces it against a hand-written fixture.
  */
-import type { Event } from "./journal.js";
+import type { Event } from "./journal.ts";
 
 type Row = {
   step: string;

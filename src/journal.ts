@@ -8,7 +8,7 @@
  * See docs/journal.md for the event contract.
  */
 import { appendFileSync, readFileSync } from "node:fs";
-import { indexOf, type Workflow } from "./schema.js";
+import { indexOf, type Workflow } from "./schema.ts";
 
 export type Event = {
   ts: string;

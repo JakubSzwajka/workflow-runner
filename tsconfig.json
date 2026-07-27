@@ -10,7 +10,13 @@
     "noImplicitOverride": true,
     "verbatimModuleSyntax": true,
     "noEmit": true,
-    "skipLibCheck": true
+    "skipLibCheck": true,
+
+    // Node 22.18+/24 strips types natively but does NOT rewrite `.js` specifiers
+    // to `.ts`, so imports name the real file. These two let tsc typecheck that,
+    // and rewrite the extensions if we ever do emit JS.
+    "allowImportingTsExtensions": true,
+    "rewriteRelativeImportExtensions": true
   },
   "include": ["src/**/*.ts", "tests/**/*.ts"]
 }

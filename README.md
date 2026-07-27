@@ -5,37 +5,42 @@ Define a thread of work as YAML. Run it. Watch it.
 Status: **MVP works.** Shell steps only — the agent adapter is next.
 
 ```bash
-npm install
-npm run wf -- run examples/demo.yaml     # runs, jumps back on failure, then parks
-npm run wf -- resume --pass              # a brand new process picks it up
-npm run wf -- report                     # self-contained HTML from the journal
+npm install && npm install -g .          # no build step; needs Node 22.18+
+
+wf run examples/demo.yaml                # runs, jumps back on failure, then parks
+wf resume --pass                         # a brand new process picks it up
+wf report                                # self-contained HTML from the journal
 ```
+
+More in [docs/install.md](docs/install.md). Without installing globally,
+`npm run wf -- <args>` does the same thing.
 
 ---
 
 ## The idea in one picture
 
 ```
-workflow.yaml ──► runner ──► spawns agents (one per step)
+workflow.yaml ──► runner ──► runs a command, or asks a human and exits
                     │
-                    └──► run.jsonl ◄── viewer reads this (live tail, or after the fact)
+                    └──► run.jsonl ◄── report reads this, and nothing else
 ```
 
 One decision holds the whole design up: **the runner never draws, the viewer never executes.**
-They meet at an append-only event log. That makes "watch it live" and "post-mortem a run"
-the same feature, and lets either side be rewritten without touching the other.
+They meet at an append-only event log, so either side can be rewritten without touching the
+other.
 
 An event is one line appended every time something happens. The runner keeps no state that
-isn't written down first, so the file *is* the run:
+isn't written down first, so the file *is* the run — this is a real one:
 
 ```jsonl
-{"ts":"14:32:01","seq":2,"type":"step.started","step":"orient","attempt":1}
-{"ts":"14:35:40","seq":3,"type":"step.finished","step":"orient","produced":["steps/orient/1/notes.md"],"ms":219000}
-{"ts":"14:48:14","seq":7,"type":"gate.checked","gate":"critique","by":"agent","result":"fail","reason":"3 blocking problems"}
-{"ts":"15:40:10","seq":11,"type":"run.paused","awaiting":"human_approval"}
+{"ts":"2026-07-27T07:26:59.875Z","seq":6,"run":"...-demo","type":"step.started","step":"check","attempt":1}
+{"ts":"2026-07-27T07:26:59.899Z","seq":7,"run":"...-demo","type":"step.failed","step":"check","attempt":1,"code":1,"jump_to":"prepare"}
+{"ts":"2026-07-27T07:26:59.940Z","seq":12,"run":"...-demo","type":"gate.awaiting","step":"review","ask":"does that look right?"}
+{"ts":"2026-07-27T07:26:59.946Z","seq":13,"run":"...-demo","type":"run.paused","awaiting":"review"}
+{"ts":"2026-07-27T07:27:08.456Z","seq":14,"run":"...-demo","type":"gate.answered","step":"review","result":"fail","reason":"wrong colour"}
 ```
 
-That one file gives you the viewer (tail it), `status` (read the last line), `resume` (replay
+That one file gives you `status` (read the last line), `resume` (replay it), `report` (render
 it), and "why did this take four days?" (read the timestamps) — for free.
 Full contract in [docs/journal.md](docs/journal.md).
 
@@ -98,12 +103,12 @@ the journal isn't empty.
 ## Commands
 
 ```bash
-npm run wf -- validate <file.yaml>       parse and check, no execution
-npm run wf -- run <file.yaml>            start a run
-npm run wf -- status                     where is it stuck
-npm run wf -- resume --pass              answer the pending question
-npm run wf -- resume --fail "reason"     answer it the other way
-npm run wf -- report [--out file.html]   self-contained HTML
+wf validate <file.yaml>       parse and check, no execution
+wf run <file.yaml>            start a run
+wf status                     where is it stuck
+wf resume --pass              answer the pending question
+wf resume --fail "reason"     answer it the other way
+wf report [--out file.html]   self-contained HTML
 ```
 
 `resume`, `status` and `report` act on the most recent run when given no argument.
@@ -152,12 +157,9 @@ every step starts fresh. See [docs/prior-art.md](docs/prior-art.md) for what els
 - [docs/mvp.md](docs/mvp.md) — what got built, and what it deliberately cuts
 - [VISION.md](VISION.md) — why this exists, what it refuses to be
 - [docs/journal.md](docs/journal.md) — the event contract everything else builds against
-- [docs/format.md](docs/format.md) — the full format, field by field
+- [docs/install.md](docs/install.md) — global install, and where `runs/` ends up
 - [docs/prior-art.md](docs/prior-art.md) — what already exists, and the gap that's left
 - [docs/open-questions.md](docs/open-questions.md) — what is settled, and what is deliberately not
-- [examples/](examples/) — workflow definitions to steal from
+- [docs/format.md](docs/format.md) — the older, fuller format. Superseded; kept for the reasoning
+- [examples/](examples/) — one that runs, four design sketches
 - [AGENTS.md](AGENTS.md) — routing map for agents working in this repo
-
-> Note: `format.md` and `examples/` describe the fuller format with separate `gates:`.
-> MVP collapses gates into steps — see [docs/mvp.md](docs/mvp.md). The two reconverge once
-> there's a runner to reconverge against.

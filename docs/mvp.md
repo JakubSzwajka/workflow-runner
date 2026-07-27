@@ -1,6 +1,7 @@
 # MVP
 
-**Status: built.** ~700 lines of TypeScript, one dependency (`yaml`), 27 tests.
+**Status: built.** ~1,200 lines of TypeScript including tests, one runtime dependency
+(`yaml`), 28 tests, no build step — see [install.md](install.md).
 
 The smallest thing that is **not just a shell script**. Two features earn the whole tool, and
 both need the journal:
@@ -51,12 +52,12 @@ Steps are an ordered list, not a map — order is the path.
 ## Commands
 
 ```bash
-npm run wf -- validate examples/demo.yaml    # parse and check, no execution
-npm run wf -- run examples/demo.yaml         # start a run
-npm run wf -- status                         # where is it stuck
-npm run wf -- resume --pass                  # answer the pending question
-npm run wf -- resume --fail "wrong colour"   # answer it the other way
-npm run wf -- report                         # self-contained HTML
+wf validate examples/demo.yaml    # parse and check, no execution
+wf run examples/demo.yaml         # start a run
+wf status                         # where is it stuck
+wf resume --pass                  # answer the pending question
+wf resume --fail "wrong colour"   # answer it the other way
+wf report                         # self-contained HTML
 ```
 
 `--pass` / `--fail` rather than an interactive prompt: scriptable, works headless, and keeps

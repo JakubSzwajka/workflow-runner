@@ -42,9 +42,14 @@ const POSTPONED: Record<string, string> = {
 };
 
 export class ValidationError extends Error {
-  constructor(readonly problems: string[]) {
+  // Written out longhand rather than as a parameter property: Node runs these
+  // files by stripping types, and a parameter property would need rewriting.
+  readonly problems: string[];
+
+  constructor(problems: string[]) {
     super(`invalid workflow:\n  ${problems.join("\n  ")}`);
     this.name = "ValidationError";
+    this.problems = problems;
   }
 }
 

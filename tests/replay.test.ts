@@ -5,8 +5,8 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { replay, type Event } from "../src/journal.js";
-import { parse } from "../src/schema.js";
+import { replay, type Event } from "../src/journal.ts";
+import { parse } from "../src/schema.ts";
 
 const workflow = parse(`
 name: demo

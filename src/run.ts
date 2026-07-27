@@ -7,9 +7,9 @@
  */
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { appendEvent, attemptsOf, readEvents, replay, type Event, type State } from "./journal.js";
-import { indexOf, type Step, type Workflow } from "./schema.js";
-import { exec } from "./shell.js";
+import { appendEvent, attemptsOf, readEvents, replay, type Event, type State } from "./journal.ts";
+import { indexOf, type Step, type Workflow } from "./schema.ts";
+import { exec } from "./shell.ts";
 
 export type Outcome = "finished" | "paused" | "halted";
 

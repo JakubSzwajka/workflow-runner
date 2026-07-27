@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { indexOf, parse, validate, ValidationError } from "../src/schema.js";
+import { indexOf, parse, validate, ValidationError } from "../src/schema.ts";
 
 const good = `
 name: demo

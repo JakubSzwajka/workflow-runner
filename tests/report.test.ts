@@ -12,8 +12,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import type { Event } from "../src/journal.js";
-import { report, rowsFrom, summarize } from "../src/report.js";
+import type { Event } from "../src/journal.ts";
+import { report, rowsFrom, summarize } from "../src/report.ts";
 
 const fixture = (name: string): Event[] =>
   readFileSync(join(import.meta.dirname, "fixtures", name), "utf8")

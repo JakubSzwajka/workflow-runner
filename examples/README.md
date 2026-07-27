@@ -5,16 +5,16 @@
 **[demo.yaml](demo.yaml)** — the only one the runner executes today.
 
 ```bash
-npm run wf -- run examples/demo.yaml
+wf run examples/demo.yaml
 ```
 
 It fails on purpose. `check` jumps back to `prepare`, which runs again as attempt 2, and then
 the run parks at a human gate and the process exits. Answer it in a fresh terminal:
 
 ```bash
-npm run wf -- resume --fail "wrong colour"   # → jumps back to prepare, parks again
-npm run wf -- resume --pass                  # → finishes
-npm run wf -- report                         # → self-contained HTML
+wf resume --fail "wrong colour"   # → jumps back to prepare, parks again
+wf resume --pass                  # → finishes
+wf report                         # → self-contained HTML
 ```
 
 That sequence is the entire thesis in about fifteen seconds.

@@ -18,17 +18,24 @@ this points at.
 
 ## State of the repo
 
-MVP works. TypeScript, one runtime dependency (`yaml`), 27 tests.
+MVP works. TypeScript, one runtime dependency (`yaml`), 28 tests, **no build step** — Node
+strips types natively.
 
 ```bash
 npm install
 npm test          # node:test, ~250ms, no network
 npm run typecheck
-npm run wf -- run examples/demo.yaml
+npm run wf -- run examples/demo.yaml     # or `wf ...` after `npm install -g .`
 ```
 
 Shell steps only. The agent adapter is the next piece of work — see the end of
 [docs/mvp.md](docs/mvp.md).
+
+**Node runs these files in strip-only mode.** Types are erased, never transformed, so the
+source cannot use `enum`, parameter properties (`constructor(private x: string)`), namespaces,
+or legacy decorators. `tsc --noEmit` will not catch these — Node fails at runtime with
+`ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX`, and `npm test` goes through the same path, so the suite
+does. Relative imports name the real file (`./schema.ts`, not `./schema.js`).
 
 ## Layout
 

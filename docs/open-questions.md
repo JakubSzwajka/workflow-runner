@@ -59,11 +59,14 @@ Open: whether prose steps (`do:`) arriving with the agent adapter bring `gates:`
 them, or whether `ask:` genuinely covers it. Do not resolve this by rewriting the examples —
 resolve it by writing an agent workflow and seeing which shape it wants.
 
-### C. Distribution
+### C. Publishing
 
-`npm run wf --` is fine for one repo and bad for a tool you'd point at other projects. A real
-`bin` entry needs a build step, which is the first piece of tooling this repo doesn't have.
-Not urgent, but it's the thing standing between "my tool" and "a tool".
+**Local install is solved** — `npm install -g .` gives you a global `wf`, no build step, because
+Node 22.18+ strips types natively. See [install.md](install.md).
+
+What's still open is publishing to a registry, which is a different question: a package name,
+a version policy, and a decision about whether this is a thing other people use or a thing
+that lives in your dotfiles. No rush — nothing about the current shape blocks it.
 
 ---
 

@@ -11,10 +11,10 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { readEvents, replay } from "./journal.js";
-import { report, summarize } from "./report.js";
-import { answer, execute, journalPath, latestRun, startRun, type RunContext } from "./run.js";
-import { parse, ValidationError, type Workflow } from "./schema.js";
+import { readEvents, replay } from "./journal.ts";
+import { report, summarize } from "./report.ts";
+import { answer, execute, journalPath, latestRun, startRun, type RunContext } from "./run.ts";
+import { parse, ValidationError, type Workflow } from "./schema.ts";
 
 const RUNS = "runs";
 
