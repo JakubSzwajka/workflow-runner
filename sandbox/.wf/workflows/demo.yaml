@@ -1,0 +1,32 @@
+# A workflow you can actually run:
+#
+#   wf run examples/demo.yaml
+#
+# `check` deliberately fails the first time and jumps BACK to `prepare`, so you
+# get to watch the two things that make this more than a shell script: the
+# backward jump, and then a pause that outlives the process.
+#
+# After it parks, close the terminal if you like. Then:
+#
+#   wf resume --pass
+#   wf report
+
+name: demo
+
+steps:
+  - id: setup
+    run: rm -rf .demo && mkdir -p .demo
+
+  - id: prepare
+    run: echo "try" >> .demo/tries && echo "prepared $(wc -l < .demo/tries | tr -d ' ') time(s)"
+
+  - id: check
+    run: test "$(wc -l < .demo/tries)" -ge 2
+    on_fail: prepare          # ← backward jump: prepare runs again as attempt 2
+
+  - id: review
+    ask: does that look right?
+    on_fail: prepare
+
+  - id: done
+    run: echo "shipped" && rm -rf .demo

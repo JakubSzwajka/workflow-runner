@@ -1,0 +1,9 @@
+{
+  "name": "sandbox-project",
+  "private": true,
+  "scripts": {
+    "typecheck": "echo 'types ok'",
+    "test": "echo 'tests ok'",
+    "lint": "echo 'lint ok'"
+  }
+}

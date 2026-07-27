@@ -27,7 +27,11 @@ npm install
 npm test          # node:test, ~250ms, no network
 npm run typecheck
 npm run wf -- run examples/demo.yaml     # or `wf ...` after `npm install -g .`
+cd sandbox && wf run sdlc                # exercise agent steps for free
 ```
+
+`wf run check` runs all of the above plus example validation, doc-link checking, and a real
+agent run in `sandbox/` — see `.wf/workflows/check.yaml`.
 
 Three kinds of step: `run:` a command, `agent:` a prompt, `ask:` a human. See
 [docs/agents.md](docs/agents.md) for the agent side.
@@ -56,6 +60,7 @@ src/                   schema, journal, config, shell, run, report, cli
 tests/                 node:test; fixtures/ holds hand-written journals
 examples/              demo.yaml (runnable, no setup), sdlc.yaml (the full one), incident.yaml
 skills/                Claude Code skill, symlinked into ~/.claude/skills
+sandbox/               a fake project for driving the CLI by hand — fake agents, free
 ```
 
 **If you change the CLI or the format, update `skills/workflow-runner/SKILL.md`.** It is

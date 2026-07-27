@@ -59,23 +59,15 @@ much less.
 
 Where you put the gates *is* the design. These two disagree because the situations do.
 
-## Running the agent ones without spending anything
+## Running the agent ones for free
 
-Point a provider at a script (see [docs/agents.md](../docs/agents.md)):
-
-```yaml
-# ~/.wf/config.yaml
-default_provider: fake
-providers:
-  fake: ./fake-agent.sh {prompt}
-```
+[`sandbox/`](../sandbox/) is a fake project with fake providers, already set up:
 
 ```bash
-#!/bin/bash
-echo "$1"                                   # the full prompt, preamble included
-echo "output" > "$WF_STEP_DIR/plan.md"      # satisfy produce:
-exit 0                                      # or exit 1 to exercise a loop
+cd sandbox
+touch .fail-critique     # make the critique loop fire
+wf run sdlc
 ```
 
-You get the real control flow with none of the cost. That's how `sdlc.yaml` was verified — both
-loops, both gates, twenty rows in the report.
+Real control flow, no cost. That's how `sdlc.yaml` was verified — both loops, both gates,
+twenty rows in the report.

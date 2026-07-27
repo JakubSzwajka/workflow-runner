@@ -197,5 +197,6 @@ what else was checked.
 - [docs/open-questions.md](docs/open-questions.md) — what is settled, and what is deliberately not
 - [docs/agents.md](docs/agents.md) — agent steps: providers, the preamble, artifacts, retries
 - [examples/](examples/) — demo (runnable), sdlc (the full one), incident (the counter-example)
+- [sandbox/](sandbox/) — a fake project for driving the CLI by hand, with fake agents
 - [skills/](skills/) — the Claude Code skill, and how it's symlinked in
 - [AGENTS.md](AGENTS.md) — routing map for agents working in this repo

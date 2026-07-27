@@ -1,0 +1,75 @@
+# sandbox
+
+A fake project for driving the CLI by hand. Nothing here is real: the agent is a shell script,
+`npm test` is an `echo`, and the ticket is made up. Costs nothing, and you can break it freely.
+
+```bash
+cd sandbox
+wf list
+wf run sdlc
+```
+
+## Why it works without touching your setup
+
+`sandbox/.wf/config.yaml` points every provider at `./fake-agent.sh`, and a repo config shadows
+`~/.wf/config.yaml`. So a `claude` or `codex` step run from here never reaches a real CLI, and
+your global config is untouched the moment you `cd` out.
+
+## The fake agent
+
+`fake-agent.sh` does three things:
+
+- **writes whatever the preamble said it MUST produce** — so `produce:` is satisfied without you
+  scripting each step
+- **echoes its retry context** — you can watch `WF_RETRY_FROM` / `WF_RETRY_REASON` /
+  `WF_RETRY_ARTIFACTS` arrive, and see it read the file that rejected it
+- **fails on demand** — `touch .fail-<step>` and that step exits 1 once, then passes
+
+That last one is how you exercise a loop without editing a workflow:
+
+```bash
+touch .fail-critique      # critique blocks once → plan runs again, reading critique.md
+touch .fail-self-review   # self-review blocks once → back to implement
+wf run sdlc
+```
+
+## Things worth trying by hand
+
+```bash
+# the whole loop, both gates
+touch .fail-critique && wf run sdlc
+wf status                                   # what it's waiting on, and what to read
+wf resume --fail "should be per-tenant"     # rejection reaches the replan verbatim
+wf resume --pass
+wf report && open .wf/runs/*/report.html
+
+# the pause really is a pause — kill the terminal here and come back tomorrow
+wf run sdlc                                 # parks at approve-plan, process exits
+
+# a step that produces nothing
+#   edit fake-agent.sh to `exit 0` before it writes, then watch produce: catch it
+
+# read the run without the viewer
+tail -1 .wf/runs/*/run.jsonl
+jq -r 'select(.type=="gate.answered") | "\(.step)\t\(.result)\t\(.reason // "")"' .wf/runs/*/run.jsonl
+```
+
+## Resetting
+
+```bash
+rm -rf .wf/runs .fail-* .demo
+```
+
+`.wf/runs/` is gitignored; everything else here is committed on purpose so the sandbox is the
+same for everyone.
+
+## Keeping the workflows in step
+
+`.wf/workflows/` holds copies of `examples/*.yaml`. If you change an example, copy it across:
+
+```bash
+cp ../examples/*.yaml .wf/workflows/
+```
+
+Copies rather than symlinks, deliberately — the sandbox is also the place to scribble on a
+workflow without touching the examples the docs point at.

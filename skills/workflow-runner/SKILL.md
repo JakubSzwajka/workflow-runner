@@ -115,9 +115,12 @@ paragraph in the prompt naming the rejecting step and pointing at what it wrote.
 **Watch the first run of any agent loop.** `max:` doesn't exist yet, so an `on_fail` cycle
 between two agents has no ceiling.
 
-**Providers** live in `~/.wf/config.yaml` (`claude` and `codex` built in). Use `provider:` on a
-step to override. For testing a workflow's shape without spending anything, point a provider at
-a script that echoes `$1` and writes the expected file.
+**Providers** live in `~/.wf/config.yaml`, or `./.wf/config.yaml` for one project — the repo one
+shadows the global, same rule as workflows. `claude` and `codex` are built in; `provider:` on a
+step overrides the default.
+
+**To try a workflow without spending anything**, point a provider at a script that echoes `$1`
+and writes the expected file. The repo's `sandbox/` is exactly that, set up and ready.
 
 ## Where things live
 
@@ -240,6 +243,12 @@ threads get interrupted:
   Editing one that *already finished* does nothing — it stays done. Start a fresh run instead.
 - **`ask:` cannot be combined with `run:`.** A question that follows a command is two steps.
 - **Steps are sequential.** No parallelism, at all.
+- **A `run:` containing `: ` breaks YAML.** `run: echo "FAILED: nope"` fails to parse with a
+  confusing "nested mappings" error. Use a block scalar for anything non-trivial:
+  ```yaml
+  run: >-
+    some command && echo "with: a colon"
+  ```
 - **A step that runs `wf` creates a second run**, and bare `wf resume`/`status` take the *most
   recent* — which will be the inner one. Either name the run explicitly
   (`wf resume <run-id>`) or run the nested workflow from a temp directory.

@@ -26,7 +26,12 @@ from. When `sign-off` is reached, no agent is running to overrule it.
 
 ## Providers
 
-`agent:` resolves to a command through `~/.wf/config.yaml`:
+`agent:` resolves to a command through config, in three layers — nearest wins:
+
+```
+built-ins        →  ~/.wf/config.yaml  →  ./.wf/config.yaml
+claude, codex        every repo            this repo
+```
 
 ```yaml
 default_provider: claude
@@ -40,8 +45,32 @@ providers:
 gets it appended. Quoting is not optional — prompts contain quotes, `$`, backticks and
 newlines, and any one of them unquoted is a broken command at best.
 
-The file is optional. Without it, `claude` and `codex` are defined and `claude` is the default.
-User entries merge over the built-ins rather than replacing them.
+Every layer is optional, and each merges over the last rather than replacing it: a repo config
+that only adds one provider keeps the global default. Same shadowing rule as workflows, and it
+is what lets `sandbox/` swap in a fake agent without leaking anywhere else.
+
+## Trying a workflow for free
+
+Point a provider at a script:
+
+```yaml
+# ./.wf/config.yaml — applies here only
+default_provider: fake
+providers:
+  fake: ./fake-agent.sh {prompt}
+```
+
+```bash
+#!/bin/bash
+echo "$1"                                   # the full prompt, preamble included
+echo "output" > "$WF_STEP_DIR/plan.md"      # satisfy produce:
+exit 0                                      # or exit 1 to exercise a loop
+```
+
+The repo's [`sandbox/`](../sandbox/) is this, already built: a fake project with fake providers
+and an agent that writes whatever the preamble demanded and fails on demand
+(`touch .fail-<step>`). Every agent feature described here was verified there, and the repo's
+own `check` workflow runs it as a real end-to-end test.
 
 ---
 
@@ -209,20 +238,3 @@ walking away from it.
 
 ---
 
-## Testing a workflow without spending anything
-
-Point a provider at a script:
-
-```yaml
-providers:
-  fake: ./test/fake-agent.sh {prompt}
-```
-
-```bash
-#!/bin/bash
-echo "$1"                                  # see the full prompt
-echo "output" > "$WF_STEP_DIR/plan.md"     # satisfy produce:
-```
-
-Which is how the loop above was verified end to end: the backward jump, the preamble, the env
-vars, and the `produce:` assertion catching an agent that exits 0 and writes nothing.

@@ -4,7 +4,7 @@ build/
 *.log
 
 # Run output — journals and step directories, local by default
-.wf/runs/
+**/.wf/runs/
 
 # Agent working artifacts
 scratchpad/
@@ -13,3 +13,7 @@ scratchpad/
 
 # demo scratch
 .demo/
+
+# sandbox scratch (the sandbox itself is committed)
+sandbox/.fail-*
+sandbox/.demo/

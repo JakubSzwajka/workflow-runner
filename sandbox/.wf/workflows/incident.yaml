@@ -1,0 +1,43 @@
+# Something is broken right now.
+#
+# Two things worth noticing, both about where the human is NOT:
+#
+#   - there is no checkpoint before `mitigate`. During an outage, stopping the
+#     bleed outranks the checkpoint.
+#   - the write-up happens while the thread is still live, not after. Incident
+#     threads are the ones most likely to be interrupted, and a post-mortem
+#     reconstructed from memory is worth much less than one written as it went.
+
+name: incident
+
+steps:
+  - id: assess
+    agent: >
+      Establish blast radius and when this started. Check health endpoints, recent
+      deploys, and error rates. Write a timeline to timeline.md — what is broken,
+      since when, and what still works.
+    produce: timeline.md
+
+  - id: diagnose
+    agent: >
+      Read timeline.md. Find the cause, not a plausible story about the cause.
+      Write it to cause.md. Exit 1 if any symptom in the timeline is left
+      unexplained — a cause that covers only the loudest symptom is not the cause.
+    produce: cause.md
+    on_fail: assess
+
+  - id: mitigate
+    agent: Using cause.md, make the smallest change that stops the bleeding. Nothing else.
+
+  - id: verify
+    run: ./scripts/healthcheck.sh
+    on_fail: mitigate
+
+  - id: write-up
+    agent: >
+      Write the post-mortem to postmortem.md from timeline.md and cause.md:
+      timeline, root cause, blast radius, the fix, and what would prevent it.
+    produce: postmortem.md
+
+  - id: follow-up
+    ask: are these the right prevention items to file as tickets?

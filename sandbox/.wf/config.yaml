@@ -1,0 +1,6 @@
+# Repo-level config: shadows ~/.wf/config.yaml for anything run from here.
+# Your real providers are untouched outside this directory.
+default_provider: fake
+providers:
+  fake: ./fake-agent.sh {prompt}
+  codex: ./fake-agent.sh {prompt}

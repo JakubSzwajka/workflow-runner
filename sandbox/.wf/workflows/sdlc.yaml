@@ -1,0 +1,101 @@
+# A ticket, from reading it to an open pull request.
+#
+# This is the fullest example — everything the format can do, in the shape a
+# real change actually takes. Read the gate placement first; it's the design.
+#
+#   ┌─ understand ─┐   ┌────── decide ──────┐   ┌── build ──┐   ┌── ship ──┐
+#   orient → plan → critique → APPROVE-PLAN → implement ⇄ verify → review → REVIEW → pr
+#                      └──↩──┘      └────↩────┘      └──↩──┘        └────↩────┘
+#
+# Two human gates, placed where a "no" is cheapest:
+#
+#   approve-plan   before any code exists. Rejecting here costs one replan.
+#                  Rejecting after implementation costs the implementation.
+#   ship-it        before the only step that leaves this machine.
+#
+# Three automatic loops in between, so a human is never asked to catch what a
+# command or a second model can catch for free.
+#
+# Run it:  wf run sdlc          (needs an agent CLI — see docs/agents.md)
+
+name: sdlc
+
+steps:
+  # ── understand ────────────────────────────────────────────────────────────
+  # Nothing is decided here. The point is to fail early and loudly if the
+  # ticket cannot actually be acted on, before anyone spends a plan on it.
+  - id: orient
+    agent: >
+      Read TICKET.md and the code it refers to. Write orient.md: what the current
+      behaviour is, where the change belongs, and which files are involved — with
+      file:line references, not descriptions. If the ticket is too vague to act on,
+      write what is missing and exit 1.
+    produce: orient.md
+
+  # ── decide ────────────────────────────────────────────────────────────────
+  - id: plan
+    agent: >
+      Using orient.md, write plan.md: the change broken into steps, in order, each
+      naming the files it touches and the test that proves it. Note anything
+      irreversible (migrations, data backfills, API contract changes) explicitly.
+    produce: plan.md
+
+  # A second model, deliberately. A critique from the same provider that wrote
+  # the plan tends to agree with it.
+  - id: critique
+    agent: >
+      Read plan.md and orient.md. Find blocking problems: wrong layer, missing
+      migration, a step with no test, an irreversible action that is not called out.
+      Write them to critique.md FIRST, then exit 1 if any are blocking. That file is
+      what the replan will read — be specific enough to act on.
+    provider: codex
+    produce: critique.md
+    on_fail: plan
+
+  # THE gate. Everything before it is cheap; everything after it is not.
+  - id: approve-plan
+    ask: is this the right change, done the right way?
+    on_fail: plan
+
+  # ── build ─────────────────────────────────────────────────────────────────
+  - id: implement
+    agent: >
+      Carry out plan.md. Write the code and its tests together. Follow the
+      conventions already in the files you are editing rather than introducing new
+      ones. Do not do anything the plan does not call for.
+
+  # Cheap checks first: a type error should not wait behind a slow test suite.
+  - id: typecheck
+    run: npm run typecheck
+    on_fail: implement
+
+  - id: test
+    run: npm test
+    on_fail: implement
+
+  - id: lint
+    run: npm run lint
+    on_fail: implement
+
+  # ── ship ──────────────────────────────────────────────────────────────────
+  # A model reviewing a diff catches different things than a model writing it,
+  # so this reads the actual diff rather than the plan.
+  - id: self-review
+    agent: >
+      Run `git diff` and review it as a reviewer would, not as its author. Check it
+      does what plan.md said, does nothing extra, and leaves no debug code, stray
+      TODOs or commented-out blocks. Write review.md FIRST, then exit 1 if anything
+      should block a pull request.
+    provider: codex
+    produce: review.md
+    on_fail: implement
+
+  - id: ship-it
+    ask: read review.md and the diff — open a pull request for this?
+    on_fail: implement
+
+  - id: commit
+    run: git add -A && git commit -m "$(head -1 TICKET.md)"
+
+  - id: pr
+    run: git push -u origin HEAD && gh pr create --fill

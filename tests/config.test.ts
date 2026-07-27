@@ -17,6 +17,26 @@ test("falls back to built-in providers when there is no config file", () => {
   assert.ok(config.providers.claude);
 });
 
+test("a nearer config layers over a further one", () => {
+  // Global sets the machine default; a repo overrides it without touching it.
+  // This is what lets sandbox/ use a fake provider without leaking anywhere.
+  const global = write("default_provider: claude\nproviders:\n  shared: from-global {prompt}\n");
+  const repo = write("default_provider: fake\nproviders:\n  fake: ./fake.sh {prompt}\n");
+
+  const config = loadConfig(global, repo);
+  assert.equal(config.defaultProvider, "fake", "the repo wins");
+  assert.equal(config.providers.shared, "from-global {prompt}", "global entries survive");
+  assert.ok(config.providers.claude, "built-ins survive both");
+});
+
+test("a repo config that only adds providers keeps the global default", () => {
+  const global = write("default_provider: codex\n");
+  const repo = write("providers:\n  extra: tool {prompt}\n");
+  const config = loadConfig(global, repo);
+  assert.equal(config.defaultProvider, "codex");
+  assert.ok(config.providers.extra);
+});
+
 test("user providers merge over the built-ins", () => {
   const config = loadConfig(write("default_provider: pi\nproviders:\n  pi: pi run {prompt}\n"));
   assert.equal(config.defaultProvider, "pi");

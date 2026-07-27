@@ -27,5 +27,14 @@ steps:
   - id: demo
     run: repo=$PWD; d=$(mktemp -d); cp examples/demo.yaml "$d/"; cd "$d" && node "$repo/src/cli.ts" run demo.yaml
 
+  # The agent path, end to end, for free: fake providers, a scripted failure,
+  # a real backward jump, and `produce:` satisfied from the preamble. Asserts
+  # the retried step actually read the file that rejected it.
+  - id: agent-path
+    run: >-
+      repo=$PWD; cd sandbox && rm -rf .wf/runs && touch .fail-critique
+      && node "$repo/src/cli.ts" run sdlc | grep -q "reading critique.md"
+      && echo "retry read the rejection"
+
   - id: looks-right
     ask: did the demo jump back to prepare (attempt 2) and then park at review?
