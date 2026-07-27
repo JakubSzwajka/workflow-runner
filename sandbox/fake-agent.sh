@@ -2,8 +2,13 @@
 # A stand-in for a real agent CLI. Costs nothing, behaves predictably.
 #
 #   - writes every file the prompt says it MUST produce
+#   - answers PASS in verdict.txt, which is what the preamble demands
 #   - echoes what it was handed, so you can see the preamble and retry context
-#   - fails on demand: create .fail-<step> and it exits 1 the first time
+#   - blocks on demand: create .fail-<step> and it answers BLOCK the first time
+#
+# The BLOCK case exits 0 on purpose. That is the failure the verdict contract
+# exists for — a model that finds a blocking problem, says so, and still exits
+# 0 because the CLI ran fine. The runner catches it by reading the answer.
 #
 # The step name is the directory two levels up from $WF_STEP_DIR:
 #   .wf/runs/<id>/steps/<step>/<attempt>
@@ -28,10 +33,16 @@ if [ -f "$WF_STEP_DIR/prompt.txt" ]; then
   done
 fi
 
-# Fail once if asked to, so you can watch a loop without editing anything.
+# Block once if asked to, so you can watch a loop without editing anything.
 if [ -f "$here/.fail-$step" ]; then
   rm "$here/.fail-$step"
   echo "[$step] BLOCKING problem (scripted failure — will pass next time)"
-  exit 1
+  {
+    echo "BLOCK"
+    echo "$step was told to block once, so it did. The next attempt passes."
+  } > "$WF_STEP_DIR/verdict.txt"
+  exit 0
 fi
+
+echo "PASS" > "$WF_STEP_DIR/verdict.txt"
 exit 0

@@ -30,7 +30,11 @@ fake agent produces. The real command lines are kept as comments there for when 
   scripting each step
 - **echoes its retry context** — you can watch `WF_RETRY_FROM` / `WF_RETRY_REASON` /
   `WF_RETRY_ARTIFACTS` arrive, and see it read the file that rejected it
-- **fails on demand** — `touch .fail-<step>` and that step exits 1 once, then passes
+- **answers PASS in `verdict.txt`** — what the preamble demands of an `agent:` step. A step
+  that doesn't answer counts as failed, so this is what a compliant agent looks like
+- **blocks on demand** — `touch .fail-<step>` and that step answers BLOCK once, then passes.
+  It exits **0** while doing it, on purpose: that is the failure the verdict contract exists
+  for, and you can watch the runner catch what the exit code missed
 
 That last one is how you exercise a loop without editing a workflow:
 
