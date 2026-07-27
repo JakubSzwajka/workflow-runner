@@ -5,7 +5,8 @@ description: Author and run `wf` workflows — YAML files where each step runs a
 
 # Authoring `wf` workflows
 
-`wf` runs a YAML file of steps. Each step either **runs a command** or **asks a human**. When it
+`wf` runs a YAML file of steps. Each step **runs a command**, **prompts an agent**, or **asks a
+human**. When it
 hits a question, the process **exits** — and `wf resume` continues it hours or days later from
 the journal.
 
@@ -102,6 +103,10 @@ converts judgment into control flow.
 **Artifacts are files, never values.** Steps pass nothing to each other. An agent writes into
 `$WF_STEP_DIR` and reads earlier output from `$WF_PREV_DIRS` (latest attempt per step, oldest
 first). Write prompts that say *which file* to produce and *what to look for* in prior ones.
+
+**A parked run tells the human what to read.** `wf status` lists every `produce:` artifact so
+far (latest attempt per step) and `wf report` links them. Nothing extra to declare — which is
+why `produce:` is worth setting even on steps whose output only a human will read.
 
 **A retried step is told why.** `$WF_RETRY_FROM`, `$WF_RETRY_DIR` and `$WF_RETRY_REASON`, plus a
 paragraph in the prompt naming the rejecting step and pointing at what it wrote. A human's

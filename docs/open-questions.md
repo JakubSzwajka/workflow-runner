@@ -75,7 +75,29 @@ Undecided: whether the ceiling belongs on the step, on the workflow, or in confi
 default. Leaning per-step with a conservative global default, since a critique loop and a
 flaky-test retry want different numbers.
 
-### D. Publishing
+### D. Should a handoff become an object?
+
+Forward, backward and to-a-human are one operation with three targets — see the table in
+[agents.md](agents.md). The uniformity is already in the implementation; the question is
+whether it should surface in the *syntax*:
+
+```yaml
+on_fail:
+  target: draft
+  artifacts: [findings.md]     # narrow: only this travels, not the whole dir
+```
+
+Against it: every `on_fail: draft` becomes `on_fail: {target: draft}`, doubling the surface for
+one capability. The expensive part — the runtime payload — already works, and the static part
+buys only narrowing.
+
+For it: a step that produces five files where one should travel currently has no way to say so.
+
+Not until a workflow genuinely needs the narrowing. If it arrives, it should arrive as the
+object form of `on_fail` **still accepting the plain string**, and reuse `artifacts:` as the one
+name everywhere rather than inventing `show:` for the human case.
+
+### E. Publishing
 
 **Local install is solved** — `npm install -g .` gives you a global `wf`, no build step, because
 Node 22.18+ strips types natively. See [install.md](install.md).

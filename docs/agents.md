@@ -84,6 +84,9 @@ Steps also get environment variables, for `run:` steps and any script the agent 
 | `WF_RETRY_DIR` | on a retry: that step's directory — where its findings are |
 | `WF_RETRY_REASON` | on a retry: why, in one line |
 
+A parked run lists its artifacts in `wf status`, so a human is told what to read before
+answering — the same `produce:` files, no extra declaration.
+
 `WF_PREV_DIRS` holds the **latest attempt per step**. After a backward jump the superseded
 attempt is still on disk as evidence, but it isn't offered to the next step — otherwise an
 agent will happily read a stale file.
@@ -125,6 +128,27 @@ The two channels stay separate on purpose: `WF_PREV_DIRS` is *what earlier steps
 critique look alike.
 
 ---
+
+## One handoff, three directions
+
+Passing work forward, sending it back, and parking it for a human are the same operation with
+different targets. Seeing that keeps the format from growing a separate mechanism for each:
+
+| Handoff | to | why (runtime) | artifacts |
+|---|---|---|---|
+| **forward** | the next step | it succeeded | `produce:` files, via `WF_PREV_DIRS` |
+| **backward** | the `on_fail` target | exit code, or missing files | the failed step's dir, via `WF_RETRY_DIR` |
+| **to a human** | you | the `ask:` text | listed by `wf status`, linked by `wf report` |
+
+**`produce:` is the single declaration of what an artifact is.** It does four jobs — the
+existence assertion, the forward handoff, the backward handoff, and what a human is told to
+read — and there is deliberately no second field for "things to show" or "things to pass". One
+name, or the concepts drift apart.
+
+What *isn't* declared is the payload: which step rejected this, why, and what it wrote. That is
+only knowable at runtime, so it travels through the environment and the preamble rather than
+through the workflow file. A `prompt:` written months earlier cannot say "the plan is missing a
+rollback section".
 
 ## Artifacts are files, not values
 

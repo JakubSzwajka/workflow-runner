@@ -13,7 +13,7 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { readEvents, replay } from "./journal.ts";
-import { report, summarize } from "./report.ts";
+import { artifactsFrom, report, summarize } from "./report.ts";
 import { answer, execute, journalPath, latestRun, startRun, type RunContext } from "./run.ts";
 import { parse, ValidationError, type Workflow } from "./schema.ts";
 
@@ -248,8 +248,26 @@ function main(argv: string[]): void {
       const dir = resolveRun(rest[0]);
       const events = readEvents(journalPath(dir));
       const s = summarize(events);
-      process.stdout.write(`  ${s.workflow}  ${s.status}\n  ${s.runId}\n`);
-      if (s.awaiting) process.stdout.write(`  awaiting: ${s.awaiting}\n`);
+      process.stdout.write(`\n  ${s.workflow}  ${s.status}\n  ${s.runId}\n`);
+
+      if (s.awaiting && s.awaiting !== "error") {
+        // A parked run is read by a human. Show the question, and what to read
+        // before answering it — otherwise they have to go hunting for the files.
+        const ask = [...events].reverse().find((e) => e.type === "gate.awaiting");
+        process.stdout.write(`\n  waiting on ${s.awaiting}`);
+        process.stdout.write(typeof ask?.ask === "string" ? `: ${ask.ask}\n` : "\n");
+      } else if (s.awaiting === "error") {
+        process.stdout.write(`\n  stopped on an error — fix it, then \`wf resume\`\n`);
+      }
+
+      const artifacts = artifactsFrom(events);
+      if (artifacts.length > 0) {
+        process.stdout.write("\n  artifacts:\n");
+        for (const a of artifacts) {
+          process.stdout.write(`    ${join(dir, a.path)}\n`);
+        }
+      }
+      process.stdout.write("\n");
       return;
     }
 

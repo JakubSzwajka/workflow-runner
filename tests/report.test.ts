@@ -13,7 +13,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import type { Event } from "../src/journal.ts";
-import { report, rowsFrom, summarize } from "../src/report.ts";
+import { artifactsFrom, report, rowsFrom, summarize } from "../src/report.ts";
 
 const fixture = (name: string): Event[] =>
   readFileSync(join(import.meta.dirname, "fixtures", name), "utf8")
@@ -77,6 +77,42 @@ test("marks agent steps, and says why a produce assertion failed", () => {
   assert.equal(rows[0]?.kind, "agent");
   assert.match(rows[0]?.detail ?? "", /exited 0 but did not produce plan\.md/);
   assert.match(report(events), /agent/);
+});
+
+test("artifacts come from the journal alone, latest attempt per step", () => {
+  // The same list serves all three handoffs — forward, backward, and to a
+  // human parked at a gate. One concept, so it lives in one function.
+  const events: Event[] = [
+    { ts: "2026-07-27T12:00:00Z", seq: 1, run: "r", type: "run.started", workflow: "w" },
+    {
+      ts: "2026-07-27T12:00:02Z",
+      seq: 2,
+      run: "r",
+      type: "step.finished",
+      step: "draft",
+      attempt: 1,
+      produced: ["steps/draft/1/plan.md"],
+    },
+    {
+      ts: "2026-07-27T12:00:05Z",
+      seq: 3,
+      run: "r",
+      type: "step.finished",
+      step: "draft",
+      attempt: 2,
+      produced: ["steps/draft/2/plan.md"],
+    },
+    { ts: "2026-07-27T12:00:06Z", seq: 4, run: "r", type: "gate.awaiting", step: "ok", ask: "good?" },
+    { ts: "2026-07-27T12:00:06Z", seq: 5, run: "r", type: "run.paused", awaiting: "ok" },
+  ];
+
+  const artifacts = artifactsFrom(events);
+  assert.deepEqual(artifacts, [{ step: "draft", path: "steps/draft/2/plan.md" }]);
+
+  // A parked run should tell the human what to read before answering.
+  const html = report(events);
+  assert.match(html, /Worth reading first/);
+  assert.match(html, /steps\/draft\/2\/plan\.md/);
 });
 
 test("escapes untrusted text from the journal", () => {

@@ -17,7 +17,25 @@ type Row = {
   detail: string;
   ms?: number;
   output?: string;
+  artifacts?: string[];
 };
+
+/**
+ * Every artifact the run has produced, latest attempt per step.
+ *
+ * This is the same list in all three directions — what a finished step hands
+ * forward, what a failed step hands back, and what a human should look at
+ * while a run is parked. One concept, not three.
+ */
+export function artifactsFrom(events: Event[]): { step: string; path: string }[] {
+  const byStep = new Map<string, string[]>();
+  for (const e of events) {
+    if (e.type !== "step.finished" || typeof e.step !== "string") continue;
+    if (!Array.isArray(e.produced)) continue;
+    byStep.set(e.step, e.produced as string[]);
+  }
+  return [...byStep].flatMap(([step, paths]) => paths.map((path) => ({ step, path })));
+}
 
 const escape = (s: string): string =>
   s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c] ?? c);
@@ -49,6 +67,7 @@ export function rowsFrom(events: Event[]): Row[] {
           row.status = "ok";
           row.ms = typeof e.ms === "number" ? e.ms : undefined;
           row.output = typeof e.output === "string" ? e.output : undefined;
+          row.artifacts = Array.isArray(e.produced) ? (e.produced as string[]) : [];
         }
         break;
       }
@@ -177,9 +196,11 @@ export function report(events: Event[]): string {
         : r.kind === "ask"
           ? `<div class="detail">waiting for a human</div>`
           : "";
-      const link = r.output
-        ? `<div class="detail"><a href="${escape(r.output)}/output.txt">output</a></div>`
-        : "";
+      const links = [
+        ...(r.output ? [`<a href="${escape(r.output)}/output.txt">output</a>`] : []),
+        ...(r.artifacts ?? []).map((a) => `<a href="${escape(a)}">${escape(a.split("/").pop() ?? a)}</a>`),
+      ];
+      const link = links.length > 0 ? `<div class="detail">${links.join(" · ")}</div>` : "";
       return `      <li>
         <span class="mark ${r.status}">${MARKS[r.status]}</span>
         <div><span class="id">${escape(r.step)}</span>${kind}${attempt}${detail}${link}</div>
@@ -188,10 +209,18 @@ export function report(events: Event[]): string {
     })
     .join("\n");
 
+  const artifacts = artifactsFrom(events);
+  const toRead =
+    s.awaiting && s.awaiting !== "error" && artifacts.length > 0
+      ? `<p class="detail">Worth reading first: ${artifacts
+          .map((a) => `<a href="${escape(a.path)}">${escape(a.path.split("/").pop() ?? a.path)}</a>`)
+          .join(" · ")}</p>`
+      : "";
+
   const awaiting = s.awaiting
     ? s.awaiting === "error"
       ? `<p class="detail">Stopped on an error. Fix it, then <code>wf resume</code>.</p>`
-      : `<p class="detail">Waiting on <code>${escape(s.awaiting)}</code>. Answer with <code>wf resume --pass</code> or <code>wf resume --fail "reason"</code>.</p>`
+      : `<p class="detail">Waiting on <code>${escape(s.awaiting)}</code>. Answer with <code>wf resume --pass</code> or <code>wf resume --fail "reason"</code>.</p>${toRead}`
     : "";
 
   return `<!doctype html>

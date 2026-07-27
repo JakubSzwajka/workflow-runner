@@ -305,7 +305,18 @@ export function execute(ctx: RunContext): Outcome {
     const missing = result.code === 0 ? produced(step).filter((f) => !existsSync(join(dir, f))) : [];
 
     if (result.code === 0 && missing.length === 0) {
-      emit({ type: "step.finished", step: step.id, attempt, ms, output: relative(ctx, dir) });
+      // Record the artifacts by path, not just the directory. The journal has
+      // to stand alone: `report` never sees the workflow file, so if the
+      // artifacts aren't in here nothing downstream can name them.
+      const artifacts = produced(step).map((f) => join(relative(ctx, dir), f));
+      emit({
+        type: "step.finished",
+        step: step.id,
+        attempt,
+        ms,
+        output: relative(ctx, dir),
+        ...(artifacts.length > 0 ? { produced: artifacts } : {}),
+      });
       log(`  ✓  ${step.id}  ${(ms / 1000).toFixed(1)}s`);
       state.cursor += 1;
       continue;
