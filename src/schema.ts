@@ -48,6 +48,21 @@ const STEP_KEYS = new Set(["id", "run", "agent", "provider", "ask", "produce", "
 const DEFINING_KEYS = ["run", "agent", "provider", "ask", "produce"] as const;
 
 /**
+ * What the runner itself contributes to an `agent:` step's definition.
+ *
+ * The preamble is code, not YAML, so upgrading `wf` changes what every agent
+ * step is asked to do without a byte of the workflow file moving — and the
+ * "this step has changed since it ran" refusal could not see it. Folding a
+ * version into the hash makes that refusal cover the runner too.
+ *
+ * Bump it when the preamble's *contract* changes, not when its wording does.
+ *
+ *   1  the original preamble
+ *   2  verdict.txt — an agent step answers PASS or BLOCK
+ */
+const CONTRACT_VERSION = 2;
+
+/**
  * A short hash of what a step does, recorded with its result.
  *
  * Replay trusts the journal, which is what makes resuming cheap — and what made
@@ -61,7 +76,10 @@ export function fingerprint(step: Step): string {
     if (value === undefined) return null;
     return key === "produce" ? (Array.isArray(value) ? value : [value]) : value;
   });
-  return createHash("sha1").update(JSON.stringify(defining)).digest("hex").slice(0, 12);
+  // Only `agent:` steps carry the preamble, so only they are disturbed when it
+  // changes. A `run:` step's hash stays byte-identical across this upgrade.
+  const payload = step.agent ? [CONTRACT_VERSION, defining] : defining;
+  return createHash("sha1").update(JSON.stringify(payload)).digest("hex").slice(0, 12);
 }
 
 /**

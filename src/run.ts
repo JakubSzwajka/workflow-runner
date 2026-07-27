@@ -5,7 +5,7 @@
  * this more than a shell script are both here: the pause (an `ask:` step exits
  * the process) and the backward jump (`on_fail`).
  */
-import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { commandFor, loadConfig, type Config } from "./config.ts";
 import { appendEvent, attemptsOf, readEvents, replay, type Event, type State } from "./journal.ts";
@@ -75,6 +75,57 @@ function produced(step: Step): string[] {
 }
 
 /**
+ * A produced file counts only if it has something in it.
+ *
+ * `produce: plan.md` satisfied by an empty plan.md is the cheapest way for a
+ * model to clear every check while doing nothing.
+ */
+function filled(path: string): boolean {
+  return existsSync(path) && readFileSync(path, "utf8").trim() !== "";
+}
+
+/**
+ * Where an `agent:` step writes its answer.
+ *
+ * Deliberately not a `produce:` file. This is the runner's own channel, like
+ * command.txt and prompt.txt, so `produce:` stays the author's single
+ * declaration of what an artifact is — and verdict.txt stays out of the
+ * artifact lists a human or a retried step is handed.
+ */
+const VERDICT_FILE = "verdict.txt";
+
+export type Verdict = {
+  /** `none` covers absent, empty, and anything that isn't one of the two words. */
+  answer: "PASS" | "BLOCK" | "none";
+  /** Everything below the first line — why, in the agent's own words. */
+  reason: string;
+};
+
+/**
+ * Read a step's answer.
+ *
+ * The exit code of an `agent:` step is whatever the provider CLI returns, which
+ * reports whether the CLI ran — not what the model concluded. A model can find
+ * blocking problems, write them down, say so in prose, and still exit 0; three
+ * of them did, in one run, and the loops that depended on the exit code never
+ * fired. So the answer is a file, and the runner reads it.
+ *
+ * The first line is the verdict and nothing else: `PASS (with reservations)`
+ * is not an answer. Anything unrecognised is `none`, which fails — a step that
+ * did not answer did not pass.
+ */
+function readVerdict(dir: string): Verdict {
+  const file = join(dir, VERDICT_FILE);
+  if (!existsSync(file)) return { answer: "none", reason: "" };
+  const [first = "", ...rest] = readFileSync(file, "utf8").split("\n");
+  const head = first.trim().toUpperCase();
+  return {
+    answer: head === "PASS" || head === "BLOCK" ? head : "none",
+    reason: rest.join("\n").trim(),
+  };
+}
+
+/**
  * The directory each earlier step left its output in, oldest step first.
  *
  * Only the latest attempt per step: after a backward jump, the superseded
@@ -123,6 +174,25 @@ export type Retry = {
  * `priorDirs`. A loop where the second attempt knows nothing about the first
  * is just a loop that costs twice as much.
  */
+/**
+ * Why a step rejected the attempt it sent back, in one string.
+ *
+ * The best answer by far is the rejecting step's own words: a critic that
+ * answered BLOCK wrote its reasoning underneath, and handing that to the
+ * redraft beats telling it "it exited 1".
+ */
+function rejectionReason(event: Event, dir: string | undefined): string {
+  const said = dir ? readVerdict(dir) : undefined;
+  if (said?.answer === "BLOCK") {
+    return said.reason !== "" ? said.reason : "it answered BLOCK without saying why";
+  }
+  if (event.verdict === "none") return "it finished without answering PASS or BLOCK";
+  const missing = Array.isArray(event.missing) ? (event.missing as string[]) : [];
+  if (missing.length > 0) return `it exited 0 but did not produce ${missing.join(", ")}`;
+  if (typeof event.error === "string") return event.error;
+  return `it exited ${event.code}`;
+}
+
 function retryContext(ctx: RunContext, step: Step, events: Event[]): Retry | undefined {
   for (let i = events.length - 1; i >= 0; i--) {
     const e = events[i];
@@ -130,14 +200,8 @@ function retryContext(ctx: RunContext, step: Step, events: Event[]): Retry | und
 
     // A failing step jumped back to us.
     if (e.type === "step.failed" && e.jump_to === step.id && typeof e.step === "string") {
-      const missing = Array.isArray(e.missing) ? (e.missing as string[]) : [];
-      const reason =
-        missing.length > 0
-          ? `it exited 0 but did not produce ${missing.join(", ")}`
-          : typeof e.error === "string"
-            ? e.error
-            : `it exited ${e.code}`;
       const dir = typeof e.output === "string" ? join(ctx.dir, e.output) : undefined;
+      const reason = rejectionReason(e, dir);
       // A failed step still wrote its findings — that is the point of writing
       // them before exiting non-zero. Hand over the declared files, not the
       // directory full of plumbing.
@@ -213,8 +277,8 @@ function preamble(
     "",
     "This is a headless, one-shot run inside an automated workflow. Nobody is reading your",
     "output live and nobody will answer questions. If you need a decision you cannot make,",
-    "do not guess and do not ask — write what you know and exit with a non-zero status,",
-    "explaining what is blocked. A later step or a human will pick it up.",
+    "do not guess and do not ask — write what you know, answer BLOCK below, and stop.",
+    "A later step or a human will pick it up.",
   ];
 
   // Spelled out rather than left in the environment: the intent is the one
@@ -227,10 +291,16 @@ function preamble(
   // The most important thing a retried step can be told: what went wrong last
   // time, and where to read the detail.
   if (retry) {
+    // A verdict's reason is prose and can run to several lines, which will not
+    // fit inside "…because <reason>." Quote it as a block when it doesn't.
+    const inline = retry.reason.includes("\n") ? undefined : retry.reason;
     lines.push(
       "",
-      `This is attempt ${attempt}. A previous attempt was rejected by step "${retry.from}" because ${retry.reason}.`,
+      inline !== undefined
+        ? `This is attempt ${attempt}. A previous attempt was rejected by step "${retry.from}" because ${inline}.`
+        : `This is attempt ${attempt}. A previous attempt was rejected by step "${retry.from}", which said:`,
     );
+    if (inline === undefined) lines.push(...retry.reason.split("\n").map((l) => `  ${l}`));
     // Name the declared artifacts when there are any: pointing at a directory
     // makes the agent sift plumbing, pointing at findings.md does not.
     if (retry.artifacts.length > 0) {
@@ -259,6 +329,24 @@ function preamble(
   if (prior.length > 0) {
     lines.push("", "Earlier steps left their output in these directories, newest last:", ...prior.map((p) => `  - ${p}`));
   }
+
+  // The answer channel, and the whole point of the preamble carrying it: a
+  // workflow author should not have to remember to write "exit 1 if any are
+  // blocking" into every critique prompt, and the runner should not have to
+  // trust that they did. Declared here, enforced after the step exits.
+  lines.push(
+    "",
+    `When you are done, write your answer to: ${join(dir, VERDICT_FILE)}`,
+    "Its first line must be exactly PASS or BLOCK, alone, with nothing else on it.",
+    "Everything below that line is your reason, in your own words.",
+    "",
+    "  BLOCK  if you could not do this, or if what you found should stop the run",
+    "  PASS   only if it is genuinely done and you would stand behind it",
+    "",
+    "Your reason is handed to whatever runs next, so be specific enough to act on.",
+    "Nothing else counts as an answer — no verdict is treated as BLOCK.",
+  );
+
   lines.push("", "The task:", "");
   return lines.join("\n");
 }
@@ -364,12 +452,19 @@ export function execute(ctx: RunContext): Outcome {
       );
     }
 
-    // Exit 0 is necessary but not sufficient: a step that promised files has
-    // not finished until they exist. This is most of what makes `agent:` steps
-    // checkable at all — a model exits 0 far more readily than it does the work.
-    const missing = result.code === 0 ? produced(step).filter((f) => !existsSync(join(dir, f))) : [];
+    // Exit 0 is necessary but never sufficient, and now in two ways: a step
+    // that promised files has not finished until they exist and say something,
+    // and an `agent:` step has not finished until it answers. A model exits 0
+    // far more readily than it does the work.
+    //
+    // Checked in this order, first failure reported. A non-zero exit still
+    // fails a step — a crashed CLI is a crash — it just can no longer pass one.
+    const missing = result.code === 0 ? produced(step).filter((f) => !filled(join(dir, f))) : [];
+    const verdict =
+      step.agent && result.code === 0 && missing.length === 0 ? readVerdict(dir) : undefined;
+    const answered = verdict === undefined || verdict.answer === "PASS";
 
-    if (result.code === 0 && missing.length === 0) {
+    if (result.code === 0 && missing.length === 0 && answered) {
       // Record the artifacts by path, not just the directory. The journal has
       // to stand alone: `report` never sees the workflow file, so if the
       // artifacts aren't in here nothing downstream can name them.
@@ -385,6 +480,9 @@ export function execute(ctx: RunContext): Outcome {
         // silently reusing a result that no longer matches its definition.
         def: fingerprint(step),
         ...(artifacts.length > 0 ? { produced: artifacts } : {}),
+        // Recorded so a reader can see that every agent step actually answered,
+        // rather than inferring it from the absence of a failure.
+        ...(verdict ? { verdict: verdict.answer } : {}),
       });
       log(`  ✓  ${step.id}  ${(ms / 1000).toFixed(1)}s`);
       state.cursor += 1;
@@ -401,13 +499,30 @@ export function execute(ctx: RunContext): Outcome {
       code: result.code,
       output: relative(ctx, dir),
       ...(missing.length > 0 ? { missing } : {}),
+      // The prose stays in verdict.txt — the journal is one flat line per event,
+      // and a reason can run to paragraphs.
+      ...(verdict && !answered ? { verdict: verdict.answer } : {}),
       ...(jump ? { jump_to: jump } : {}),
     });
     log(
       missing.length > 0
         ? `  ✗  ${step.id}  exited 0 but did not produce: ${missing.join(", ")}`
-        : `  ✗  ${step.id}  exit ${result.code}`,
+        : verdict?.answer === "BLOCK"
+          ? `  ✗  ${step.id}  answered BLOCK`
+          : verdict?.answer === "none"
+            ? `  ✗  ${step.id}  exited 0 but wrote no verdict`
+            : `  ✗  ${step.id}  exit ${result.code}`,
     );
+    // A BLOCK is the one failure that comes with an explanation. Showing it
+    // here means the terminal says why without anyone opening a file.
+    if (verdict?.answer === "BLOCK" && verdict.reason !== "") {
+      log(
+        verdict.reason
+          .split("\n")
+          .map((l) => `     │ ${l}`)
+          .join("\n"),
+      );
+    }
 
     if (jump) {
       log(`  ↩  back to ${jump}`);
