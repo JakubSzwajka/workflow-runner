@@ -1,4 +1,4 @@
-TASK-1: add per-tenant rate limiting to the public API
+TASK-1: Write a helloworld program in Python.
 
-Right now a single tenant can exhaust the shared quota. Limits should be
-per-tenant, configurable, and observable.
+Right now the program should print "Hello, World!" to the console.
+The trick is that all naming in the source code should be written backwards.

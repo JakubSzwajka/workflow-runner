@@ -1,6 +1,19 @@
 # Repo-level config: shadows ~/.wf/config.yaml for anything run from here.
-# Your real providers are untouched outside this directory.
-default_provider: fake
+#
+# Full paths, not names: `wf` spawns through `sh -c`, which does not load your
+# shell aliases. `claude` and `codex` resolve to nothing there.
+#
+# Headless flags are mandatory. Without `-p` / `exec` the CLI opens an
+# interactive session and the run hangs forever with nobody watching.
+#
+# The permission flags are what let the agent write files at all — without them
+# every `produce:` assertion fails because nothing got written.
+
+default_provider: claude
+
 providers:
+  claude: /opt/homebrew/bin/claude --dangerously-skip-permissions -p {prompt}
+  codex: /opt/homebrew/bin/codex --yolo exec {prompt}
+
+  # Costs nothing. `wf run check` uses this.
   fake: ./fake-agent.sh {prompt}
-  codex: ./fake-agent.sh {prompt}

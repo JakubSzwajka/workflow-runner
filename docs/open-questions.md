@@ -75,7 +75,63 @@ Undecided: whether the ceiling belongs on the step, on the workflow, or in confi
 default. Leaning per-step with a conservative global default, since a critique loop and a
 flaky-test retry want different numbers.
 
-### D. Publishing
+### D. A dynamic intent at the start of a run
+
+Today a workflow's input is a file the author agreed on in advance — `sdlc.yaml` says "read
+TICKET.md", so you must write TICKET.md before running it. That makes every workflow specific to
+a situation rather than reusable across them.
+
+```bash
+wf run sdlc --intent "add per-tenant rate limiting, 429 at a configurable ceiling"
+```
+
+This is the difference between a workflow being *a script for this job* and *a process you run
+against any job*. Probably the highest-value thing left.
+
+**The part that needs care: it has to be in the journal.** `wf resume` runs in a new process
+with only the journal and the workflow file — an intent held anywhere else is lost the moment
+the run parks. So it belongs in `run.started`, which also gets it into `wf status` and the
+report header for free.
+
+Then it reaches steps the same way everything else does:
+
+- `$WF_INTENT` for `run:` steps
+- named in the preamble for `agent:` steps, since a model cannot be relied on to read the
+  environment
+
+Undecided: one free-text `--intent`, or named parameters (`--param ticket=… --param env=prod`)?
+Free text is obviously enough for the sdlc case and obviously not enough forever. Leaning
+`--intent` first, because a single string needs no substitution syntax in the YAML — and
+substitution syntax is the thing that turns a small format into a template language.
+
+Also undecided: whether a workflow can *require* an intent, and what happens when one is run
+without it.
+
+### E. A live TUI
+
+`wf run` currently prints plain lines. Fine for shell steps that take 0.3s; thin for an agent
+step that takes twelve seconds and looks like nothing is happening.
+
+Wanted: colour, a spinner with elapsed time while a step runs, and something better than
+dumping the agent's whole stdout behind `│`.
+
+**The design tension is worth naming before anyone builds it.** The architecture's one rule is
+that the runner writes the journal and the viewer reads it — but `wf run` currently draws its
+own output directly, which is the one place that rule is bent. Two ways to unbend it:
+
+1. **`wf run` stays plain; a separate `wf watch` tails the journal with the rich TUI.** Keeps
+   the split honest, and `watch` works on a run started in another terminal. Costs a second
+   command.
+2. **`wf run` renders richly from its own event stream.** One command, nicer default, but the
+   drawing code now lives on the runner side and will drift from whatever `watch` does later.
+
+Leaning (1), because "the viewer reads the journal" is the property that made `report` free.
+
+**A hard constraint either way:** colour must be off when stdout is not a TTY, and when
+`NO_COLOR` is set. The repo's own `check` workflow greps `wf` output — escape codes would break
+it, and that is exactly the kind of breakage that shows up somewhere unrelated.
+
+### F. Publishing
 
 **Local install is solved** — `npm install -g .` gives you a global `wf`, no build step, because
 Node 22.18+ strips types natively. See [install.md](install.md).
