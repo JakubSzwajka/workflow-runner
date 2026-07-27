@@ -99,7 +99,7 @@ Full detail in `docs/agents.md`. What matters when authoring:
   agent: write the migration plan
   produce: plan.md
 - id: critique
-  agent: find blocking problems. exit 1 if any are blocking.
+  agent: find blocking problems
   produce: findings.md
   on_fail: draft
 - id: sign-off
@@ -107,18 +107,25 @@ Full detail in `docs/agents.md`. What matters when authoring:
   on_fail: draft
 ```
 
-**Always pair `agent:` with `produce:`.** A shell command's exit code means something; a
-model's doesn't — it will exit 0 having done nothing. `produce:` turns that into a failure the
-workflow can route.
+**Never route a verdict through an exit code.** An `agent:` step's exit code is whatever the
+provider CLI returned — it reports whether the CLI ran, not what the model concluded. The
+runner asks every agent step for `PASS` or `BLOCK` in `verdict.txt` and reads that instead; a
+step that answers BLOCK, or answers nothing, fails and follows its `on_fail`. You do not write
+this into the prompt and you cannot turn it off. Prompts that still say *"exit 1 if any are
+blocking"* are describing a mechanism that no longer decides anything.
 
-**A critique step must write its findings *before* exiting non-zero.** That file is what the
-retried step reads — `wf` hands it over as `$WF_RETRY_DIR` and names it in the prompt. A critic
-that only exits 1 leaves the redraft blind, and you pay for the same mistake twice. Phrase it
-explicitly: *"write the blocking problems to findings.md, then exit 1 if there are any"*.
+**Always pair `agent:` with `produce:`.** A model will exit 0 having done nothing, and it will
+also answer PASS having done nothing. `produce:` is the independent check: the file must exist
+and have something in it, whatever the verdict says.
 
-**Tell the agent to exit non-zero when blocked.** The preamble already says nobody will answer
-questions, but say it again in the prompt where it matters: *"exit 1 if any are blocking"*
-converts judgment into control flow.
+**Say what to write, not how to fail.** The critique's findings belong in a named file because
+that file is what the retried step reads — `wf` hands it over as `$WF_RETRY_ARTIFACTS` and
+names it in the prompt. The *reason* travels separately, out of `verdict.txt`, so the redraft
+gets the critic's own words rather than "it exited 1".
+
+**A workflow of agents with no `ask:` step has nothing that can stop a confidently wrong
+model.** The verdict makes disagreement route correctly; it cannot make an answer true. `wf run`
+says so when it starts, and the fix is a human gate placed where a "no" is cheapest.
 
 **Artifacts are files, never values.** Steps pass nothing to each other. An agent writes into
 `$WF_STEP_DIR` and reads earlier output from `$WF_PREV_DIRS` (latest attempt per step, oldest

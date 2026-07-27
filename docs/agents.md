@@ -8,7 +8,7 @@ A step whose work is a **prompt** rather than a command.
   produce: plan.md
 
 - id: critique
-  agent: find blocking problems in the plan. exit 1 if any are blocking.
+  agent: find blocking problems in the plan. answer BLOCK if any are blocking.
   provider: codex          # overrides the default
   produce: findings.md
   on_fail: draft           # ← back around the loop
@@ -64,13 +64,15 @@ providers:
 #!/bin/bash
 echo "$1"                                   # the full prompt, preamble included
 echo "output" > "$WF_STEP_DIR/plan.md"      # satisfy produce:
-exit 0                                      # or exit 1 to exercise a loop
+echo "PASS" > "$WF_STEP_DIR/verdict.txt"    # answer, or the step counts as failed
+exit 0
 ```
 
 The repo's [`sandbox/`](../sandbox/) is this, already built: a fake project with fake providers
-and an agent that writes whatever the preamble demanded and fails on demand
-(`touch .fail-<step>`). Every agent feature described here was verified there, and the repo's
-own `check` workflow runs it as a real end-to-end test.
+and an agent that writes whatever the preamble demanded, answers PASS, and misbehaves on
+demand — `touch .fail-<step>` to make it answer BLOCK, `.silent-<step>` to make it answer
+nothing at all. Every agent feature described here was verified there, and the repo's own
+`check` workflow runs it as a real end-to-end test.
 
 ---
 
@@ -84,8 +86,8 @@ You are step 2 of 4 in the workflow "release".
 
 This is a headless, one-shot run inside an automated workflow. Nobody is reading your
 output live and nobody will answer questions. If you need a decision you cannot make,
-do not guess and do not ask — write what you know and exit with a non-zero status,
-explaining what is blocked. A later step or a human will pick it up.
+do not guess and do not ask — write what you know, answer BLOCK below, and stop.
+A later step or a human will pick it up.
 
 This run was started to: cut 2.4 — the per-tenant limits and the migration behind them
 Everything you do serves that.
@@ -97,13 +99,26 @@ This step MUST leave this file there, or it counts as failed:
 Earlier steps left their output in these directories, newest last:
   - /path/to/.wf/runs/<id>/steps/draft/2
 
+When you are done, write your answer to: /path/to/.wf/runs/<id>/steps/critique/1/verdict.txt
+Its first line must be exactly PASS or BLOCK, alone, with nothing else on it.
+Everything below that line is your reason, in your own words.
+
+  BLOCK  if you could not do this, or if what you found should stop the run
+  PASS   only if it is genuinely done and you would stand behind it
+
+Your reason is handed to whatever runs next, so be specific enough to act on.
+Nothing else counts as an answer — no verdict is treated as BLOCK.
+
 The task:
 <your agent: text>
 ```
 
 **"Nobody will answer questions" is the load-bearing line.** Without it, an agent that hits a
-decision either stalls or invents an answer. With it, the failure becomes a non-zero exit —
-which `on_fail` can route and a human can pick up.
+decision either stalls or invents an answer. With it, the failure becomes a BLOCK — which
+`on_fail` can route and a human can pick up.
+
+The answer block at the end is the step's verdict, and it is the runner that demands it — see
+[how an agent step passes or fails](#how-an-agent-step-passes-or-fails) below.
 
 Steps also get environment variables, for `run:` steps and any script the agent shells out to:
 
@@ -127,6 +142,58 @@ agent will happily read a stale file.
 
 ---
 
+## How an agent step passes or fails
+
+**Not by its exit code.** The exit code of an `agent:` step belongs to the provider CLI, and it
+reports whether the CLI ran — not what the model concluded. A model can find blocking problems,
+write them down, say so plainly in its output, and still exit 0, because from `claude -p`'s
+point of view nothing went wrong. Three of them did that in one run, and every loop that
+depended on the exit code stayed silent while the run marched to `completed` having built
+nothing.
+
+So the answer is a file the runner reads:
+
+```
+verdict.txt
+├── first line   exactly PASS or BLOCK, alone
+└── the rest     the reason, in the agent's own words
+```
+
+Three checks, in order, and a step passes only if all three hold:
+
+| | What it catches |
+|---|---|
+| exit code 0 | the CLI itself failed — crash, bad flags, no credentials |
+| every `produce:` file exists **and is non-empty** | an empty `plan.md` is the cheapest way to clear a check while doing nothing |
+| `verdict.txt` says `PASS` | the model's own judgment, which is the only one that knows |
+
+Anything else in `verdict.txt` — absent, empty, `PASS (with reservations)` — is not an answer,
+and **not an answer fails**. Silence is not consent: a provider that ignores the instruction
+must not read as success, or the contract only holds for agents that cooperate.
+
+`verdict.txt` is deliberately **not** a `produce:` file. It's the runner's own channel, like
+`command.txt` and `prompt.txt`, so `produce:` stays the author's single declaration of what an
+artifact is — and the verdict stays out of the lists a human or a retried step is handed.
+
+The journal records the answer, so a reader knows which of the three checks failed:
+
+```json
+{"type":"step.failed","step":"critique","attempt":1,"code":0,"verdict":"BLOCK","jump_to":"plan"}
+```
+
+**This is also why the preamble carries the instruction rather than your prompt.** A workflow
+author shouldn't have to remember "exit 1 if any are blocking" on every critique step, and the
+runner shouldn't have to trust that they did. Prompts are free to say *what counts as blocking
+here*; the mechanics are the runner's job.
+
+One consequence worth knowing: the preamble is code, not YAML, so upgrading `wf` changes what
+every agent step is asked to do without a byte of your workflow file moving. A contract version
+is folded into the step fingerprint, so ["this step has changed since it
+ran"](journal.md#resume-replays-it-does-not-re-run) covers the runner too. `run:` steps hash
+identically across such an upgrade — only agent steps carry the preamble.
+
+---
+
 ## What a retried step is told
 
 This is the part that makes a loop worth having.
@@ -140,20 +207,27 @@ nothing.
 So a retried step gets the rejection spelled out, in its prompt as well as its environment:
 
 ```
-This is attempt 2. A previous attempt was rejected by step "critique" because it exited 1.
+This is attempt 2. A previous attempt was rejected by step "critique", which said:
+  The rollback path is never tested, and step 4 backfills before the column exists.
 It wrote:
   - /path/.wf/runs/<id>/steps/critique/1/findings.md
 Read that first and address it specifically. Do not simply repeat your previous attempt.
 ```
 
-It names the **file**, not the directory. A step directory also holds `command.txt`,
-`output.txt` and `prompt.txt` — this tool's plumbing, which nobody asked for. `produce:` already
-declares what matters, so it does the narrowing; there is no `artifacts:` field because there
-doesn't need to be one.
+**The reason is the critic's own words**, taken straight from its `verdict.txt`. That is most of
+what the verdict bought: before it, the best the redraft could be told was "it exited 1". A
+one-line reason is quoted inline (`…because it exited 1.`); prose that runs to several lines is
+quoted as a block, as above.
 
-Which is why `produce: findings.md` on a critique step matters: **write the findings, then exit
-non-zero.** The file survives in the failed attempt's directory and becomes the next draft's
-input. A critic that only exits 1 tells the redraft nothing.
+It names the **file**, not the directory. A step directory also holds `command.txt`,
+`output.txt`, `prompt.txt` and `verdict.txt` — this tool's plumbing, which nobody asked for.
+`produce:` already declares what matters, so it does the narrowing; there is no `artifacts:`
+field because there doesn't need to be one.
+
+Which is why `produce: findings.md` on a critique step matters: **write the findings, then
+answer BLOCK.** The file survives in the failed attempt's directory and becomes the next
+draft's input. A critic that answers BLOCK with an empty reason and no file tells the redraft
+nothing.
 
 A human rejection travels the same way — `wf resume --fail "missing the rollback section"`
 reaches the agent verbatim:
@@ -177,7 +251,7 @@ different targets. Seeing that keeps the format from growing a separate mechanis
 | Handoff | to | why (runtime) | artifacts |
 |---|---|---|---|
 | **forward** | the next step | it succeeded | `produce:` files, via `WF_PREV_DIRS` |
-| **backward** | the `on_fail` target | exit code, or missing files | its `produce:` files, via `WF_RETRY_ARTIFACTS` |
+| **backward** | the `on_fail` target | a BLOCK, a missing file, or a non-zero exit | its `produce:` files, via `WF_RETRY_ARTIFACTS` |
 | **to a human** | you | the `ask:` text | listed by `wf status`, linked by `wf report` |
 
 **`produce:` is the single declaration of what an artifact is.** It does four jobs — the
@@ -210,9 +284,10 @@ produce: plan.md
 produce: [plan.md, risks.md]     # a list works too
 ```
 
-**Exit 0 with a missing file counts as a failure.** This matters far more for agents than for
-commands: a shell command's exit code means something, while a model will cheerfully exit 0
-having done nothing. The journal records exactly what was missing:
+**Exit 0 with a missing file counts as a failure**, and so does an empty one. This matters far
+more for agents than for commands: a shell command's exit code means something, while a model
+will cheerfully exit 0 having done nothing — and an empty `plan.md` is the cheapest way to
+clear a check while doing nothing. The journal records exactly what was missing:
 
 ```json
 {"type":"step.failed","step":"draft","code":0,"missing":["plan.md"]}
@@ -222,19 +297,24 @@ having done nothing. The journal records exactly what was missing:
 
 ## What `produce:` does not prove
 
-That a file exists. Not that it's any good.
+That a file exists, and that it isn't empty. Not that it's any good — and a `PASS` verdict over
+it proves only that the model said so.
 
 Real verification is a *step*, and the format already has two kinds:
 
 ```yaml
 - id: critique
-  agent: find blocking problems. exit 1 if any are blocking.
+  agent: find blocking problems
   on_fail: draft            # an agent checks the agent
 
 - id: sign-off
   ask: does this hold up?   # a human checks both
   on_fail: draft
 ```
+
+**Only the second one catches a model that is confidently wrong.** The verdict makes a
+disagreement route correctly; it cannot make the answer true. A workflow with agent steps and no
+`ask:` step is told so when it starts, because that is the gap nothing else here closes.
 
 ---
 
@@ -245,7 +325,7 @@ every step has a ceiling on its attempts:
 
 ```yaml
 - id: critique
-  agent: find blocking problems. exit 1 if any are blocking.
+  agent: find blocking problems
   produce: findings.md
   on_fail: draft
   max: 3            # this step's own ceiling

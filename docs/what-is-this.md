@@ -84,7 +84,7 @@ A step's work can be a prompt instead of a command:
   agent: write the migration plan
   produce: plan.md
 - id: critique
-  agent: find blocking problems. write them to findings.md, then exit 1 if any block.
+  agent: find blocking problems, and write them to findings.md
   produce: findings.md
   on_fail: draft            # ← the redraft reads findings.md
 - id: sign-off
@@ -105,9 +105,12 @@ being a race against the window.
 `codex exec` reviews it, `npm test` proves it — same workflow, no integration work, because each
 is just a command that runs and exits.
 
-**Proof that the work happened.** `produce:` is checked after the step: exit 0 with a missing
-file counts as a failure. A shell command's exit code means something; a model will cheerfully
-exit 0 having done nothing.
+**Proof that the work happened.** A shell command's exit code means something. An agent CLI's
+does not — it reports whether the CLI ran, not what the model concluded, so a model can find
+blocking problems, say so, and still exit 0. Two checks close that gap: `produce:` files must
+exist and be non-empty, and every agent step must answer `PASS` or `BLOCK` in a file the runner
+reads. A step that answers BLOCK follows its `on_fail`; a step that answers nothing fails too,
+because silence is not consent.
 
 **A workflow you can argue with.** Once the process is a file, you can diff it. You can notice
 that a gate has never once failed, or that one step always needs two attempts, or that the

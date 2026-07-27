@@ -58,8 +58,8 @@ Everything else is type-specific and lives at the top level.
 | `run.rewound` | `to`, `reason` | `wf resume --from <step>` sends the thread back |
 | `run.finished` | `result`: `completed` \| `halted` | last step done, or gave up |
 | `step.started` | `step`, `attempt`, `kind` | a step is dispatched |
-| `step.finished` | `step`, `attempt`, `ms`, `output`, `produced`, `def` | it exited 0 **and** its `produce:` files exist |
-| `step.failed` | `step`, `attempt`, `code`, `missing`, `jump_to`, `error` | non-zero exit, or a missing `produce:` file |
+| `step.finished` | `step`, `attempt`, `ms`, `output`, `produced`, `def`, `verdict` | it exited 0, its `produce:` files exist and are non-empty, and an `agent:` step answered `PASS` |
+| `step.failed` | `step`, `attempt`, `code`, `missing`, `verdict`, `jump_to`, `error` | any one of those three not holding |
 | `gate.awaiting` | `step`, `ask` | an `ask:` step is reached |
 | `gate.answered` | `step`, `result`: `pass`\|`fail`, `reason`, `jump_to`, `def` | `wf resume --pass` / `--fail` |
 | `loop.ceiling` | `step`, `attempts`, `max` | a loop ran out of attempts. Always followed by `run.paused` |
@@ -72,6 +72,11 @@ Two fields carry more weight than their size suggests:
   else would be gone the moment the run parks.
 - **`def`** on `step.finished` is a hash of what the step was when it ran, so a later process can
   notice that the workflow file has changed underneath a cached result.
+- **`verdict`** is an `agent:` step's own answer — `PASS`, `BLOCK`, or `none` for a step that
+  didn't answer at all. It is here because the exit code cannot carry it: a model that finds a
+  blocking problem still exits 0, since the CLI ran fine. The *reason* stays in `verdict.txt`
+  next to the step's output, because the journal is one flat line per event and a reason is
+  prose. See [agents.md](agents.md#how-an-agent-step-passes-or-fails).
 
 New event types are additive — a reader that doesn't recognize a `type` skips the line. That's
 the main thing the flat shape buys.

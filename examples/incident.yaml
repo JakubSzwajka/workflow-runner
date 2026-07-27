@@ -28,7 +28,7 @@ steps:
   - id: diagnose
     agent: >
       Read timeline.md. Find the cause, not a plausible story about the cause.
-      Write it to cause.md. Exit 1 if any symptom in the timeline is left
+      Write it to cause.md. Answer BLOCK if any symptom in the timeline is left
       unexplained — a cause that covers only the loudest symptom is not the cause.
     produce: cause.md
     on_fail: assess

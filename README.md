@@ -68,7 +68,7 @@ steps:
     produce: plan.md            # must exist afterwards, or the step failed
 
   - id: critique
-    agent: find blocking problems. exit 1 if any are blocking.
+    agent: find blocking problems      # answers PASS or BLOCK — the runner asks
     provider: codex             # overrides the default
     produce: findings.md
     on_fail: draft              # ← the backward jump

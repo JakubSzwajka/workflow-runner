@@ -35,7 +35,7 @@ steps:
       Work out what this run's intent requires of this codebase. Write orient.md: what
       the current behaviour is, where the change belongs, and which files are involved —
       with file:line references, not descriptions. If the intent is too vague to act on,
-      write what is missing and exit 1.
+      write what is missing and answer BLOCK.
     produce: orient.md
 
   # ── decide ────────────────────────────────────────────────────────────────
@@ -52,8 +52,8 @@ steps:
     agent: >
       Read plan.md and orient.md. Find blocking problems: wrong layer, missing
       migration, a step with no test, an irreversible action that is not called out.
-      Write them to critique.md FIRST, then exit 1 if any are blocking. That file is
-      what the replan will read — be specific enough to act on.
+      Write them to critique.md — that file is what the replan will read, so be
+      specific enough to act on.
     provider: codex
     produce: critique.md
     on_fail: plan
@@ -68,6 +68,17 @@ steps:
     on_fail: plan
 
   # ── build ─────────────────────────────────────────────────────────────────
+  # A precondition, not a check: everything below measures the working tree, so
+  # uncommitted work that happens to pass turns typecheck/test/lint into three
+  # pieces of evidence for a change that was never made. Placed here rather than
+  # at the top because it guards the *evidence*, not the planning — and because
+  # a "no" costs nothing until there is code to prove something about.
+  #
+  # `wf` has no opinion about git. This is an ordinary `run:` step with no
+  # `on_fail`, so a dirty tree parks the run and you decide what to do.
+  - id: clean-tree
+    run: git diff --quiet && git diff --cached --quiet
+
   - id: implement
     agent: >
       Carry out plan.md. Write the code and its tests together. Follow the
@@ -97,8 +108,7 @@ steps:
     agent: >
       Run `git diff` and review it as a reviewer would, not as its author. Check it
       does what plan.md said, does nothing extra, and leaves no debug code, stray
-      TODOs or commented-out blocks. Write review.md FIRST, then exit 1 if anything
-      should block a pull request.
+      TODOs or commented-out blocks. Write review.md.
     provider: codex
     produce: review.md
     on_fail: implement

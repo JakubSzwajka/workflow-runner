@@ -41,6 +41,23 @@ Options: reject it; warn but allow; leave it and let the workflow author check. 
 last one, with the caveat written into the skill. Worth deciding once there's a real workflow
 that wants a forward jump — or once one silently skips something and burns someone.
 
+### G. Should the checks measure the tree, or this run's change?
+
+`clean-tree` in [sdlc.yaml](../examples/sdlc.yaml) is a proxy. What the workflow actually wants
+is *"typecheck, test and lint must measure what this run produced"*; what it asks for is *"the
+tree must be clean before we start"*. Those are the same thing only by luck.
+
+The durable version: `git stash create` writes a commit object capturing the working tree
+**without touching it or the stash list**. Record that sha in `run.started`, expose it as
+`$WF_BASE_REF`, and `self-review` becomes `git diff $WF_BASE_REF` — exactly this run's
+contribution, dirty tree or not.
+
+Not done, because it makes `wf` git-aware, and it currently isn't: `run:` is a command, and what
+that command knows about is the author's business. The cost of the proxy is that the first
+person with legitimately dirty state deletes the step rather than stashing — and a deleted step
+looks intentional, which is worse than no step at all. Worth revisiting the first time that
+happens to someone.
+
 ### F. Publishing
 
 **Local install is solved** — `npm install -g .` gives you a global `wf`, no build step, because
