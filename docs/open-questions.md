@@ -41,23 +41,6 @@ Options: reject it; warn but allow; leave it and let the workflow author check. 
 last one, with the caveat written into the skill. Worth deciding once there's a real workflow
 that wants a forward jump — or once one silently skips something and burns someone.
 
-### G. Should the checks measure the tree, or this run's change?
-
-`clean-tree` in [sdlc.yaml](../examples/sdlc.yaml) is a proxy. What the workflow actually wants
-is *"typecheck, test and lint must measure what this run produced"*; what it asks for is *"the
-tree must be clean before we start"*. Those are the same thing only by luck.
-
-The durable version: `git stash create` writes a commit object capturing the working tree
-**without touching it or the stash list**. Record that sha in `run.started`, expose it as
-`$WF_BASE_REF`, and `self-review` becomes `git diff $WF_BASE_REF` — exactly this run's
-contribution, dirty tree or not.
-
-Not done, because it makes `wf` git-aware, and it currently isn't: `run:` is a command, and what
-that command knows about is the author's business. The cost of the proxy is that the first
-person with legitimately dirty state deletes the step rather than stashing — and a deleted step
-looks intentional, which is worse than no step at all. Worth revisiting the first time that
-happens to someone.
-
 ### F. Publishing
 
 **Local install is solved** — `npm install -g .` gives you a global `wf`, no build step, because
@@ -71,8 +54,7 @@ that lives in your dotfiles. No rush — nothing about the current shape blocks 
 
 ## Resolved, with the reasoning
 
-Four of these were open long enough to be worth recording *how* they closed, not just that
-they did.
+These were open long enough to be worth recording *how* they closed, not just that they did.
 
 ### A. Cache invalidation on definition change → **hash it, and refuse rather than guess**
 
@@ -122,6 +104,35 @@ wf: `sdlc` needs an intent — the change to make, in a sentence
 
 One field doing both jobs, and it fails before spending anything.
 
+### H. How an agent step reports a verdict → **a file, and absence means no**
+
+`on_fail` fired on a non-zero exit, and an `agent:` step's exit code is whatever the provider
+CLI returned — which reports whether the CLI ran, not what the model concluded. In one real run
+three separate agents found blocking problems, wrote them down, said so in prose, and exited 0;
+every loop stayed silent and the run finished `completed` having built nothing.
+
+**Rejected: a marker the workflow declares**, `fail_if: BLOCK` or similar. It keeps the shape of
+the bug — a model that writes prose without the token still passes, so absence of a signal is
+still read as success. The polarity has to invert, and once it does, the marker may as well be
+universal rather than per-step.
+
+**Rejected: leaving it to the author**, with a `run:` step asserting on the critique's output.
+It works, but the assertion step produces nothing, so `WF_RETRY_ARTIFACTS` is empty and the
+critique reaches the redraft through `WF_PREV_DIRS` instead — merging the two handoff channels
+that [agents.md](agents.md) deliberately keeps apart.
+
+So: **every** `agent:` step answers `PASS` or `BLOCK` in `verdict.txt`, the runner demands it in
+the preamble, and anything that isn't one of those two words fails. No new field — the fix is
+entirely in the runner, and prompts got *shorter*, since `"exit 1 if any are blocking"` stopped
+being something an author had to remember.
+
+Universal rather than keyed on `on_fail:` or `produce:`, because the step that actually lied in
+that run — the implementation that refused to build a rejected plan — had neither.
+
+What it does **not** fix: a model that writes `PASS` over work it did not do. Nothing here
+detects that, and the only thing that does is a human `ask:` gate. `wf run` now says so when a
+workflow has agent steps and no gate, because in that run both gates were commented out.
+
 ### E. `wf serve` → **built, and still read-only**
 
 A small HTTP server rather than a TUI, for the reason that was easy to miss: most of the time
@@ -129,6 +140,20 @@ you are looking at a run it is parked, not running, and reading `plan.md` to dec
 is browsing. The line not to cross held — there are no pass/fail buttons; the page shows the
 command to paste. If that ever changes it should be a decision, not a button that seemed
 convenient.
+
+### G. Should the checks measure the tree, or this run's change? → **not this tool's question**
+
+`clean-tree` in [sdlc.yaml](../examples/sdlc.yaml) is a proxy: the workflow wants *"the checks
+must measure what this run produced"* and asks for *"the tree must be clean before we start"*.
+
+The designed fix was `git stash create` at `run.started`, exposed as `$WF_BASE_REF`, so
+`self-review` could diff against exactly this run's contribution. **Rejected**, and not on cost
+— on ownership. `wf` knows nothing about git and shouldn't start: `run:` is a command, and what
+that command measures is the workflow author's business. An author who wants a base ref can
+compute one in a step, or tell the agent which diff to look at. `clean-tree` is one way of
+several, not a contract the runner owes anyone.
+
+So a dirty tree stays the author's problem, and deleting the step stays a legitimate thing to do.
 
 ---
 
@@ -143,13 +168,15 @@ convenient.
 | Where workflow files live | `./.wf/workflows/` and `~/.wf/workflows/`, repo shadows global | [using-in-a-repo.md](using-in-a-repo.md) |
 | How agents attach | `agent:` + `provider:`, resolved through `~/.wf/config.yaml` | [agents.md](agents.md) |
 | How artifacts pass between steps | Files in the step's directory; later steps get **paths**, never values | [agents.md](agents.md) |
-| Proving an agent did the work | `produce:` as an assertion — exit 0 with a missing file is a failure | [agents.md](agents.md) |
+| Proving an agent did the work | `produce:` as an assertion — exit 0 with a missing or empty file is a failure | [agents.md](agents.md) |
+| How an agent step passes or fails | `verdict.txt` says `PASS` or `BLOCK`; no answer is a failure. Never the exit code | [agents.md](agents.md) |
 | Should a handoff be an object? | **No.** `produce:` already narrows what travels, in all three directions — no `target:`/`artifacts:`/`show:` | [agents.md](agents.md) |
 | Journal event shape | Flat, self-describing. One JSON object per line | [journal.md](journal.md#shape-flat-and-self-describing) |
 | Gates as a separate concept | **No** — collapsed into steps. An `ask:` step is a human gate | [mvp.md](mvp.md) |
 | What a step receives | Own fields + **paths** to prior outputs, not their contents | [journal.md](journal.md#what-a-step-receives) |
 | Step errors | `run.paused` with `awaiting: error` — the same pause a human gate uses | [mvp.md](mvp.md) |
 | Descriptive or enforcing | Descriptive — enforcement postponed above | [VISION.md](../VISION.md) |
+| What a check measures | Out of scope. `wf` is not git-aware; the author decides what a `run:` step looks at | [sdlc.yaml](../examples/sdlc.yaml) |
 | Language | TypeScript on Node, one runtime dependency | [README](../README.md) |
 
 **The one that wasn't additive** was the journal shape: switching flat → nested would have
