@@ -19,7 +19,7 @@ this points at.
 
 ## State of the repo
 
-Works. TypeScript, one runtime dependency (`yaml`), 46 tests, **no build step** — Node strips
+Works. TypeScript, one runtime dependency (`yaml`), 55 tests, **no build step** — Node strips
 types natively.
 
 ```bash
@@ -56,7 +56,7 @@ docs/open-questions.md what is settled (with links) and what is deliberately not
 docs/install.md        global install, no build step
 docs/using-in-a-repo.md where workflows live: repo vs global, and .gitignore
 docs/agents.md         agent steps: providers, the preamble, artifacts
-src/                   schema, journal, config, shell, run, report, cli
+src/                   schema, journal, config, shell, run, report, theme, serve, cli
 tests/                 node:test; fixtures/ holds hand-written journals
 examples/              demo.yaml (runnable, no setup), sdlc.yaml (the full one), incident.yaml
 skills/                Claude Code skill, symlinked into ~/.claude/skills
@@ -68,14 +68,21 @@ symlinked into the global registry, so it is live on this machine the moment it 
 a stale claim there misleads every session in every repo, not just this one. Verify claims
 against the real CLI before writing them down.
 
-`src/` is flat, seven files, on purpose. Do not introduce `adapters/` or `viewer/` directories
+`src/` is flat, nine files, on purpose. Do not introduce `adapters/` or `viewer/` directories
 until there is a second adapter or a second renderer to put in them.
 
 ## Conventions
 
-- **`report.ts` must never import from the runner.** It takes events and returns a string.
-  `tests/report.test.ts` enforces this against a hand-written fixture; if that test starts
-  needing the runner, the design has broken — fix the design, not the test.
+- **`report.ts` and `serve.ts` must never import from the runner.** They take events and
+  return strings. `tests/report.test.ts` enforces it against a hand-written fixture; if that
+  test starts needing the runner, the design has broken — fix the design, not the test.
+- **The server stays read-only.** No form, no button, no POST — `tests/serve.test.ts` asserts
+  it. A page that answered a gate would make the viewer a controller, which is the one thing
+  the architecture forbids. If that ever changes it needs an argument, not a convenience.
+- **Styling follows `src/theme.ts`**, taken from the `teams` visual language: warm light only
+  (no dark mode — it was rejected there twice), ink as the accent rather than a brand colour,
+  colour only where it carries meaning, and mono only for true metadata like run ids, paths and
+  durations — never for prose.
 - **The format stays small.** Seven fields: `id`, `run`, `agent`, `provider`, `ask`, `produce`,
   `on_fail`. A new one needs a
   workflow that genuinely cannot be written without it, and an entry in

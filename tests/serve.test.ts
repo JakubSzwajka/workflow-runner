@@ -1,0 +1,101 @@
+/**
+ * The server, like the report, reads the journal and nothing else.
+ *
+ * It also serves files out of a run directory, which is the one place this tool
+ * could leak something — so traversal is tested harder than anything else here.
+ */
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, test } from "node:test";
+import { serve } from "../src/serve.ts";
+
+const runsRoot = mkdtempSync(join(tmpdir(), "wf-serve-"));
+const runId = "2026-07-27-1200-demo";
+const runDir = join(runsRoot, runId);
+mkdirSync(join(runDir, "steps", "draft", "1"), { recursive: true });
+
+writeFileSync(
+  join(runDir, "run.jsonl"),
+  [
+    `{"ts":"2026-07-27T12:00:00Z","seq":1,"run":"${runId}","type":"run.started","workflow":"demo"}`,
+    `{"ts":"2026-07-27T12:00:01Z","seq":2,"run":"${runId}","type":"step.started","step":"draft","attempt":1,"kind":"agent"}`,
+    `{"ts":"2026-07-27T12:00:09Z","seq":3,"run":"${runId}","type":"step.finished","step":"draft","attempt":1,"ms":8000,"output":"steps/draft/1","produced":["steps/draft/1/plan.md"]}`,
+    `{"ts":"2026-07-27T12:00:09Z","seq":4,"run":"${runId}","type":"gate.awaiting","step":"ok","ask":"does it hold up?"}`,
+    `{"ts":"2026-07-27T12:00:09Z","seq":5,"run":"${runId}","type":"run.paused","awaiting":"ok"}`,
+    "",
+  ].join("\n"),
+);
+writeFileSync(join(runDir, "steps", "draft", "1", "plan.md"), "the plan\n");
+// A secret one directory above the run root, i.e. what traversal would target.
+writeFileSync(join(runsRoot, "secret.txt"), "do not serve me\n");
+
+const port = 7791;
+const server = serve({ runsRoot, port });
+after(() => server.close());
+
+const get = async (path: string) => {
+  const res = await fetch(`http://127.0.0.1:${port}${path}`, { redirect: "manual" });
+  return { status: res.status, body: await res.text(), location: res.headers.get("location") };
+};
+
+test("/ redirects to the newest run", async () => {
+  const res = await get("/");
+  assert.equal(res.status, 302);
+  assert.match(res.location ?? "", new RegExp(runId));
+});
+
+test("a run page lists every run in the sidebar and renders the selected one", async () => {
+  const res = await get(`/run/${runId}`);
+  assert.equal(res.status, 200);
+  assert.match(res.body, /class="runs"/, "sidebar");
+  assert.match(res.body, /badge paused/);
+  assert.match(res.body, /does it hold up\?/, "the question is shown");
+  assert.match(res.body, /wf resume --pass/, "and how to answer it");
+  assert.match(res.body, /plan\.md/, "artifacts are linked");
+});
+
+test("artifacts render inside the shell, not as raw downloads", async () => {
+  const res = await get(`/run/${runId}/steps/draft/1/plan.md`);
+  assert.equal(res.status, 200);
+  assert.match(res.body, /the plan/);
+  assert.match(res.body, /class="runs"/, "the run list is still there");
+});
+
+test("the state endpoint is cheap and changes with the journal", async () => {
+  const res = await get("/api/state");
+  assert.equal(res.status, 200);
+  assert.match(res.body, new RegExp(`${runId}:5:`), "run id, last seq, mtime");
+});
+
+test("refuses to serve anything outside the run directory", async () => {
+  // Encoded, doubled, and mid-path — all must fail, not just the obvious one.
+  for (const attempt of [
+    "../secret.txt",
+    "../../secret.txt",
+    "..%2fsecret.txt",
+    "%2e%2e%2fsecret.txt",
+    "steps/../../secret.txt",
+    "steps/draft/../../../secret.txt",
+  ]) {
+    const res = await get(`/run/${runId}/${attempt}`);
+    assert.equal(res.status, 404, `traversal not blocked: ${attempt}`);
+    assert.ok(!res.body.includes("do not serve me"), `leaked via: ${attempt}`);
+  }
+});
+
+test("an unknown run is a page, not a crash", async () => {
+  const res = await get("/run/nope");
+  assert.equal(res.status, 404);
+  assert.match(res.body, /No run/);
+});
+
+test("the page never offers to answer a gate", async () => {
+  // The viewer must not become a controller. If a form or a POST shows up here,
+  // that was a decision someone should have argued for — not a convenience.
+  const res = await get(`/run/${runId}`);
+  assert.ok(!/<form/i.test(res.body), "no form");
+  assert.ok(!/<button/i.test(res.body), "no button");
+  assert.ok(!/method=["']post/i.test(res.body), "no POST");
+});

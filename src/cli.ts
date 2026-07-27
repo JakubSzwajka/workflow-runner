@@ -7,6 +7,7 @@
  *   wf resume [--pass|--fail why]   continue a parked run
  *   wf status                       where is it stuck
  *   wf report [--out file]          write a self-contained HTML page
+ *   wf serve [--port 7777]          browse every run in this directory
  */
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -15,6 +16,7 @@ import { parseArgs } from "node:util";
 import { readEvents, replay } from "./journal.ts";
 import { artifactsFrom, report, summarize } from "./report.ts";
 import { answer, execute, journalPath, latestRun, startRun, type RunContext } from "./run.ts";
+import { serve } from "./serve.ts";
 import { parse, ValidationError, type Workflow } from "./schema.ts";
 
 /**
@@ -271,6 +273,25 @@ function main(argv: string[]): void {
       return;
     }
 
+    case "serve": {
+      const { values } = parseArgs({
+        args: rest,
+        allowPositionals: true,
+        options: { port: { type: "string" } },
+      });
+      const port = Number(values.port ?? 7777);
+      if (!Number.isInteger(port) || port < 1 || port > 65535) fail(`bad port \`${values.port}\``);
+      const runsRoot = resolve(RUNS);
+      const server = serve({ runsRoot, port });
+      server.on("error", (err: NodeJS.ErrnoException) => {
+        if (err.code === "EADDRINUSE") fail(`port ${port} is busy — try \`wf serve --port ${port + 1}\``);
+        fail(err.message);
+      });
+      // Bound to loopback deliberately: the page exposes artifacts and agent output.
+      process.stdout.write(`\n  http://127.0.0.1:${port}\n  watching ${runsRoot}\n\n  ctrl-c to stop\n\n`);
+      return;
+    }
+
     case "report": {
       const { values, positionals } = parseArgs({
         args: rest,
@@ -301,6 +322,7 @@ function main(argv: string[]): void {
           "    wf resume [--pass|--fail why] continue a parked run",
           "    wf status                     where is it stuck",
           "    wf report [--out file.html]   write a self-contained HTML page",
+          "    wf serve [--port 7777]        browse every run in this directory",
           "",
           "  Workflows are referred to by name and found in:",
           "    ./.wf/workflows/*.yaml    this repo",

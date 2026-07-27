@@ -108,8 +108,10 @@ wf: invalid workflow:
 | `src/config.ts` | provider config — how `agent:` becomes a command |
 | `src/shell.ts` | process spawning |
 | `src/run.ts` | the executor loop, preamble, `produce:` assertion |
+| `src/theme.ts` | design tokens, borrowed from the `teams` visual language |
 | `src/report.ts` | events → HTML. **Imports nothing from the runner** |
-| `src/cli.ts` | argument parsing, six commands |
+| `src/serve.ts` | a local page over the journal. Also imports nothing from the runner |
+| `src/cli.ts` | argument parsing, seven commands |
 
 `replay()` is the only clever part. `wf run` on a fresh journal and `wf resume` on a
 half-finished one enter the identical loop — resuming isn't a feature, it's what happens when
@@ -125,6 +127,7 @@ wf status                     where is it stuck
 wf resume --pass              answer the pending question
 wf resume --fail "reason"     answer it the other way
 wf report [--out file.html]   self-contained HTML
+wf serve [--port 7777]        browse every run in this directory
 ```
 
 `resume`, `status` and `report` act on the most recent run when given no argument.

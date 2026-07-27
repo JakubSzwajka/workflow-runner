@@ -1,5 +1,6 @@
 /**
- * Render a run as a self-contained HTML file.
+ * Render a run as HTML — standalone via `report()`, or as a fragment the
+ * server drops into its own layout via `runBody()`.
  *
  * This module imports NOTHING from the runner. Its only input is a list of
  * events. That is the property the whole design rests on: the runner never
@@ -8,6 +9,7 @@
  * tests/report.test.ts enforces it against a hand-written fixture.
  */
 import type { Event } from "./journal.ts";
+import { escape, RUN_STYLES, TOKENS } from "./theme.ts";
 
 type Row = {
   step: string;
@@ -36,9 +38,6 @@ export function artifactsFrom(events: Event[]): { step: string; path: string }[]
   }
   return [...byStep].flatMap(([step, paths]) => paths.map((path) => ({ step, path })));
 }
-
-const escape = (s: string): string =>
-  s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c] ?? c);
 
 /** Fold events into display rows. Pure — no filesystem, no workflow file. */
 export function rowsFrom(events: Event[]): Row[] {
@@ -144,35 +143,6 @@ export function summarize(events: Event[]): Summary {
   };
 }
 
-const CSS = `
-:root{--bg:#fff;--fg:#111;--muted:#666;--line:#e5e5e5;--ok:#137333;--bad:#c5221f;--wait:#a16207;--code:#f6f6f6}
-@media(prefers-color-scheme:dark){:root{--bg:#111;--fg:#eee;--muted:#999;--line:#2a2a2a;--ok:#5bb974;--bad:#f28b82;--wait:#fbbc04;--code:#1a1a1a}}
-*{box-sizing:border-box}
-body{margin:0;padding:2.5rem 1.5rem;background:var(--bg);color:var(--fg);
-  font:15px/1.55 ui-sans-serif,-apple-system,"Segoe UI",sans-serif}
-main{max-width:56rem;margin:0 auto}
-h1{font-size:1.35rem;margin:0 0 .25rem;font-weight:600}
-.sub{color:var(--muted);font-size:.85rem;margin-bottom:2rem}
-.badge{display:inline-block;padding:.15rem .5rem;border-radius:.25rem;font-size:.75rem;
-  font-weight:600;letter-spacing:.02em;text-transform:uppercase}
-.badge.finished{background:var(--ok);color:#fff}
-.badge.halted,.badge.failed{background:var(--bad);color:#fff}
-.badge.paused,.badge.running{background:var(--wait);color:#000}
-ol{list-style:none;padding:0;margin:0;border-top:1px solid var(--line)}
-li{display:grid;grid-template-columns:1.5rem 1fr auto;gap:.75rem;align-items:baseline;
-  padding:.7rem .25rem;border-bottom:1px solid var(--line)}
-.mark{font-size:1rem;line-height:1}
-.mark.ok{color:var(--ok)}.mark.failed{color:var(--bad)}
-.mark.waiting,.mark.running{color:var(--wait)}.mark.answered-no{color:var(--bad)}
-.id{font-weight:600;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.9rem}
-.detail{color:var(--muted);font-size:.85rem;margin-top:.15rem}
-.dur{color:var(--muted);font-size:.8rem;font-variant-numeric:tabular-nums;white-space:nowrap}
-.attempt{color:var(--muted);font-weight:400;font-size:.8rem}
-a{color:inherit}
-footer{margin-top:2.5rem;color:var(--muted);font-size:.8rem;border-top:1px solid var(--line);padding-top:1rem}
-code{background:var(--code);padding:.1rem .3rem;border-radius:.2rem;font-size:.85em}
-`;
-
 const MARKS: Record<Row["status"], string> = {
   ok: "✓",
   failed: "✗",
@@ -181,29 +151,40 @@ const MARKS: Record<Row["status"], string> = {
   running: "▶",
 };
 
-/** Render a complete, self-contained HTML page from events alone. */
-export function report(events: Event[]): string {
+const seconds = (ms: number): string => (ms >= 60_000 ? `${Math.round(ms / 1000)}s` : `${(ms / 1000).toFixed(1)}s`);
+
+/**
+ * The run itself, without a page around it. `report()` wraps this in a
+ * standalone document; the server drops it into its own layout.
+ */
+export function runBody(events: Event[], prefix = ""): string {
   const s = summarize(events);
   const rows = rowsFrom(events);
+  const link = (p: string) => `${prefix}${p}`;
 
   const items = rows
     .map((r) => {
-      const dur = r.ms !== undefined ? `${(r.ms / 1000).toFixed(1)}s` : "";
-      const attempt = r.attempt > 1 ? ` <span class="attempt">attempt ${r.attempt}</span>` : "";
-      const kind = r.kind === "agent" ? ` <span class="attempt">agent</span>` : "";
+      const dur = r.ms !== undefined ? seconds(r.ms) : "";
+      const tags = [
+        ...(r.kind === "agent" ? [`<span class="tag">agent</span>`] : []),
+        ...(r.attempt > 1 ? [`<span class="tag">attempt ${r.attempt}</span>`] : []),
+      ].join("");
       const detail = r.detail
-        ? `<div class="detail">${escape(r.detail)}</div>`
+        ? `<div class="detail${r.status === "failed" || r.status === "answered-no" ? " bad" : ""}">${escape(r.detail)}</div>`
         : r.kind === "ask"
           ? `<div class="detail">waiting for a human</div>`
           : "";
-      const links = [
-        ...(r.output ? [`<a href="${escape(r.output)}/output.txt">output</a>`] : []),
-        ...(r.artifacts ?? []).map((a) => `<a href="${escape(a)}">${escape(a.split("/").pop() ?? a)}</a>`),
+      const files = [
+        ...(r.artifacts ?? []).map(
+          (a) => `<a href="${escape(link(a))}">${escape(a.split("/").pop() ?? a)}</a>`,
+        ),
+        ...(r.output ? [`<a href="${escape(link(`${r.output}/output.txt`))}">output</a>`] : []),
       ];
-      const link = links.length > 0 ? `<div class="detail">${links.join(" · ")}</div>` : "";
+      const filesRow =
+        files.length > 0 ? `<div class="files">${files.join(`<span class="sep">·</span>`)}</div>` : "";
       return `      <li>
         <span class="mark ${r.status}">${MARKS[r.status]}</span>
-        <div><span class="id">${escape(r.step)}</span>${kind}${attempt}${detail}${link}</div>
+        <div><span class="step-id">${escape(r.step)}</span>${tags}${detail}${filesRow}</div>
         <span class="dur">${dur}</span>
       </li>`;
     })
@@ -211,17 +192,32 @@ export function report(events: Event[]): string {
 
   const artifacts = artifactsFrom(events);
   const toRead =
-    s.awaiting && s.awaiting !== "error" && artifacts.length > 0
-      ? `<p class="detail">Worth reading first: ${artifacts
-          .map((a) => `<a href="${escape(a.path)}">${escape(a.path.split("/").pop() ?? a.path)}</a>`)
-          .join(" · ")}</p>`
+    artifacts.length > 0
+      ? `<div class="files">Worth reading first: ${artifacts
+          .map((a) => `<a href="${escape(link(a.path))}">${escape(a.path.split("/").pop() ?? a.path)}</a>`)
+          .join(`<span class="sep">·</span>`)}</div>`
       : "";
 
-  const awaiting = s.awaiting
-    ? s.awaiting === "error"
-      ? `<p class="detail">Stopped on an error. Fix it, then <code>wf resume</code>.</p>`
-      : `<p class="detail">Waiting on <code>${escape(s.awaiting)}</code>. Answer with <code>wf resume --pass</code> or <code>wf resume --fail "reason"</code>.</p>${toRead}`
-    : "";
+  const notice = !s.awaiting
+    ? ""
+    : s.awaiting === "error"
+      ? `<div class="notice"><strong>Stopped on an error.</strong> Fix the cause, then <code>wf resume</code>.</div>`
+      : `<div class="notice"><strong>Waiting on ${escape(s.awaiting)}.</strong>
+       Answer with <code>wf resume --pass</code> or <code>wf resume --fail "reason"</code>.${toRead}</div>`;
+
+  return `  <div class="run-head">
+    <h1>${escape(s.workflow)} <span class="badge ${s.status}">${s.status}</span></h1>
+    <div class="run-meta">${escape(s.runId)} · ${seconds(s.ms)} · ${rows.length} step${rows.length === 1 ? "" : "s"}</div>
+  </div>
+  ${notice}
+  <ol class="steps">
+${items}
+  </ol>`;
+}
+
+/** Render a complete, self-contained HTML page from events alone. */
+export function report(events: Event[]): string {
+  const s = summarize(events);
 
   return `<!doctype html>
 <html lang="en">
@@ -229,16 +225,14 @@ export function report(events: Event[]): string {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${escape(s.workflow)} — ${escape(s.runId)}</title>
-<style>${CSS}</style>
+<style>${TOKENS}${RUN_STYLES}
+main{max-width:52rem;margin:0 auto;padding:3rem 1.5rem}
+footer{margin-top:2.5rem;color:var(--subtle);font-size:.78rem;border-top:1px solid var(--border);padding-top:1rem}
+</style>
 </head>
 <body>
   <main>
-    <h1>${escape(s.workflow)} <span class="badge ${s.status}">${s.status}</span></h1>
-    <div class="sub">${escape(s.runId)} · ${(s.ms / 1000).toFixed(1)}s total · ${rows.length} step${rows.length === 1 ? "" : "s"}</div>
-    ${awaiting}
-    <ol>
-${items}
-    </ol>
+${runBody(events)}
     <footer>Generated from <code>run.jsonl</code> — this page never saw the runner.</footer>
   </main>
 </body>
