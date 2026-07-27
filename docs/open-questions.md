@@ -32,25 +32,38 @@ to be right; the point of cutting was that none of them are needed to run anythi
 
 ### A. Cache invalidation on definition change
 
-`wf resume` replays the journal and treats every finished step as cached. Edit **step 2's
-definition** and resume, and step 2 stays cached with output from the old definition. The run
-is now lying.
+Narrower than it first looked, now that there is a runner to check against.
 
-Options: hash the step definition into `step.finished` and invalidate downstream on change;
-or `wf resume --from <step>`; or nothing, with `wf run` from scratch as the escape hatch.
+The workflow file is re-read from disk on every `resume`, so **editing a step that hasn't
+finished yet works correctly** — fix a broken command, `wf resume`, and the new command runs.
+That is the common case and it is fine.
 
-Leaning toward hashing, but it needs a rule for what counts as a meaningful change — does
-fixing a typo in `do:` really invalidate the run? Not worth solving before the runner exists.
+The gap is **steps that already finished.** Change one and resume, and the run carries on as
+though the old command's success still counts. Nothing warns you.
 
-### B. Step errors
+Options: hash the step definition into `step.finished` and invalidate it and everything after
+on change; or `wf resume --from <step>`; or nothing, with `wf run` from scratch as the escape
+hatch.
 
-An error is not a gate failing. A gate failing is an outcome the workflow anticipated;
-a crash or timeout isn't.
+Leaning toward hashing, but it needs a rule for what counts as a meaningful change — and with
+prose `do:` steps arriving alongside the agent adapter, "did this change meaningfully?" gets
+harder, not easier. Worth deciding *with* that work rather than before it.
 
-v0 does the simplest thing: write `step.failed`, then `run.paused` with `awaiting: error`, and
-exit. Same pause mechanism as a human gate, nothing lost, `wf resume` picks it up. Whether
-that wants a retry budget or a named recovery step is a question for after something has
-actually failed in anger.
+### B. Which format survives
+
+MVP collapsed gates into steps and dropped `paths:`. The [older format](format.md) still reads
+better for the *design sketches* in `examples/` — `feature.yaml` and `incident.yaml` say more
+with separate gates than they would as flat step lists.
+
+Open: whether prose steps (`do:`) arriving with the agent adapter bring `gates:` back with
+them, or whether `ask:` genuinely covers it. Do not resolve this by rewriting the examples —
+resolve it by writing an agent workflow and seeing which shape it wants.
+
+### C. Distribution
+
+`npm run wf --` is fine for one repo and bad for a tool you'd point at other projects. A real
+`bin` entry needs a build step, which is the first piece of tooling this repo doesn't have.
+Not urgent, but it's the thing standing between "my tool" and "a tool".
 
 ---
 
@@ -59,9 +72,13 @@ actually failed in anger.
 | Question | Decision | Where |
 |---|---|---|
 | Journal event shape | Flat, self-describing. One JSON object per line | [journal.md](journal.md#shape-flat-and-self-describing) |
+| Gates as a separate concept | **No** — collapsed into steps. An `ask:` step is a human gate | [mvp.md](mvp.md) |
 | What a step receives | Own fields + **paths** to prior outputs, not their contents | [journal.md](journal.md#what-a-step-receives) |
+| Step errors | `run.paused` with `awaiting: error` — the same pause a human gate uses | [mvp.md](mvp.md) |
 | Descriptive or enforcing | Descriptive — enforcement postponed above | [VISION.md](../VISION.md) |
+| Language | TypeScript on Node, one runtime dependency | [README](../README.md) |
 
-**The one that isn't additive** is the journal shape: switching flat → nested later would break
-every reader. It's settled early on purpose, and flat is also the least clever option, so the
-early commitment costs little. It hardens for real the moment a viewer exists.
+**The one that wasn't additive** was the journal shape: switching flat → nested would have
+broken every reader. Settled early on purpose, and flat was also the least clever option, so
+the commitment cost little. It has now survived contact with a real runner and a real
+renderer unchanged.

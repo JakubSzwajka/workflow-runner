@@ -1,42 +1,45 @@
 # Examples
 
-These are the format's real spec until `docs/format.md` catches up. If a format change is not
-reflected here, it did not happen.
+## Runnable
 
-| File | Shape | Worth noticing |
-|---|---|---|
-| [minimal.yaml](minimal.yaml) | 3 steps, 1 gate | the smallest thing that is still a workflow |
-| [feature.yaml](feature.yaml) | the full loop | where the thread widens, and where it must not |
-| [incident.yaml](incident.yaml) | urgent work | what is *missing* — there is no `decide` step |
-| [research.yaml](research.yaml) | answering, not shipping | fans out hard, produces a doc, stops |
+**[demo.yaml](demo.yaml)** — the only one the runner executes today.
 
-## Read them in this order
+```bash
+npm run wf -- run examples/demo.yaml
+```
 
-`minimal` shows the four nouns. `feature` shows them under load. Then `incident` and `research`
-are the interesting ones, because they are the same format bent into shapes that are not
-software delivery at all — which is the actual test of whether the format is any good.
+It fails on purpose. `check` jumps back to `prepare`, which runs again as attempt 2, and then
+the run parks at a human gate and the process exits. Answer it in a fresh terminal:
 
-## What to look for
+```bash
+npm run wf -- resume --fail "wrong colour"   # → jumps back to prepare, parks again
+npm run wf -- resume --pass                  # → finishes
+npm run wf -- report                         # → self-contained HTML
+```
 
-**Gates carry the judgment.** `explains_everything` in `incident.yaml` is a real question a real
-reviewer asks — *does this cause account for every symptom, or only the loudest one?* — not a
-status flag. Gates are where a workflow gets opinionated, and it's worth writing them as
-questions you'd actually say out loud.
+That sequence is the entire thesis in about fifteen seconds.
+
+## Design sketches
+
+**[minimal.yaml](minimal.yaml)** · **[feature.yaml](feature.yaml)** ·
+**[incident.yaml](incident.yaml)** · **[research.yaml](research.yaml)**
+
+These use the older format with separate `gates:` and prose `do:` steps. **They do not run.**
+They're kept because the *shapes* are still the interesting part, and because prose steps come
+back with the agent adapter — at which point they become runnable rather than aspirational.
+
+### What to look for in them
 
 **Where the human gate sits is the whole design.** `feature.yaml` puts it before `record`,
 `incident.yaml` puts it last, `research.yaml` puts it first. Each is a claim about where a
 checkpoint buys the most: before you commit, after the bleeding stops, before you waste a day
 answering the wrong question.
 
-**The missing step is a design statement.** `incident.yaml` has no `decide` step. That is not an
-omission — it is the claim that during an outage, stopping the bleed outranks the checkpoint.
+**The missing step is a design statement.** `incident.yaml` has no `decide` step — that's the
+claim that during an outage, stopping the bleed outranks the checkpoint.
 
-**Prefer `run:` over `ask:` where you honestly can.** A command gate costs nothing and never
-gets tired. Save the human gates for judgment that genuinely needs a human.
+**Gates carry the judgment.** *"Does this cause account for every symptom, or only the loudest
+one?"* is a real question a real reviewer asks, not a status flag.
 
-## Not here yet
-
-These examples are v0 only. Loops, retries, parallel fan-out and trigger routing are
-[postponed](../docs/open-questions.md) until a real workflow needs them, so you won't find them
-in any example — that's deliberate, not an oversight.
-
+**Prefer a command over a question where you honestly can.** A `run:` gate costs nothing and
+never gets tired. Save human gates for judgment that needs a human.

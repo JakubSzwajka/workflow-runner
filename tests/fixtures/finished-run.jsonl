@@ -1,0 +1,6 @@
+{"ts":"2026-07-26T12:00:00Z","seq":1,"run":"2026-07-26-120000-demo","type":"run.started","workflow":"demo"}
+{"ts":"2026-07-26T12:00:01Z","seq":2,"run":"2026-07-26-120000-demo","type":"step.started","step":"build","attempt":1}
+{"ts":"2026-07-26T12:00:04Z","seq":3,"run":"2026-07-26-120000-demo","type":"step.finished","step":"build","attempt":1,"ms":3120,"output":"steps/build/1"}
+{"ts":"2026-07-26T12:00:04Z","seq":4,"run":"2026-07-26-120000-demo","type":"step.started","step":"ship","attempt":1}
+{"ts":"2026-07-26T12:00:05Z","seq":5,"run":"2026-07-26-120000-demo","type":"step.finished","step":"ship","attempt":1,"ms":880,"output":"steps/ship/1"}
+{"ts":"2026-07-26T12:00:05Z","seq":6,"run":"2026-07-26-120000-demo","type":"run.finished","result":"completed"}

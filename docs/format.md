@@ -1,4 +1,11 @@
-# The format
+# The format (superseded)
+
+> **This describes the pre-MVP design.** Building the runner collapsed `gates:` into steps —
+> an `ask:` step *is* a human gate — and dropped `paths:`. What actually runs today is in
+> [mvp.md](mvp.md).
+>
+> Kept because the reasoning is still good, and because prose steps (`do:`) come back with the
+> agent adapter. Read it for the *why*; read `mvp.md` for the *what*.
 
 Four nouns: **steps**, **gates**, **paths** — and `handoff` once agents are involved.
 

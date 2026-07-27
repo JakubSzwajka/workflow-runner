@@ -10,3 +10,6 @@ runs/
 scratchpad/
 .tmp-*
 .DS_Store
+
+# demo scratch
+.demo/

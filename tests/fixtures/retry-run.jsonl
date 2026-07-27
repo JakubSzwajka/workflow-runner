@@ -1,0 +1,10 @@
+{"ts":"2026-07-26T14:00:00Z","seq":1,"run":"2026-07-26-140000-demo","type":"run.started","workflow":"demo"}
+{"ts":"2026-07-26T14:00:01Z","seq":2,"run":"2026-07-26-140000-demo","type":"step.started","step":"build","attempt":1}
+{"ts":"2026-07-26T14:00:02Z","seq":3,"run":"2026-07-26-140000-demo","type":"step.finished","step":"build","attempt":1,"ms":1000,"output":"steps/build/1"}
+{"ts":"2026-07-26T14:00:02Z","seq":4,"run":"2026-07-26-140000-demo","type":"step.started","step":"test","attempt":1}
+{"ts":"2026-07-26T14:00:03Z","seq":5,"run":"2026-07-26-140000-demo","type":"step.failed","step":"test","attempt":1,"ms":900,"code":1,"jump_to":"build","output":"steps/test/1"}
+{"ts":"2026-07-26T14:00:03Z","seq":6,"run":"2026-07-26-140000-demo","type":"step.started","step":"build","attempt":2}
+{"ts":"2026-07-26T14:00:04Z","seq":7,"run":"2026-07-26-140000-demo","type":"step.finished","step":"build","attempt":2,"ms":1100,"output":"steps/build/2"}
+{"ts":"2026-07-26T14:00:04Z","seq":8,"run":"2026-07-26-140000-demo","type":"step.started","step":"test","attempt":2}
+{"ts":"2026-07-26T14:00:06Z","seq":9,"run":"2026-07-26-140000-demo","type":"step.finished","step":"test","attempt":2,"ms":1800,"output":"steps/test/2"}
+{"ts":"2026-07-26T14:00:06Z","seq":10,"run":"2026-07-26-140000-demo","type":"run.finished","result":"completed"}

@@ -1,0 +1,69 @@
+/**
+ * THE ARCHITECTURE TEST.
+ *
+ * The report is generated from a hand-written journal fixture. No runner, no
+ * workflow file, no run directory — nothing but events.
+ *
+ * If this test ever needs the runner to pass, the runner/viewer split has
+ * broken and the whole design is worth less. Do not "fix" it by importing
+ * from run.ts.
+ */
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+import type { Event } from "../src/journal.js";
+import { report, rowsFrom, summarize } from "../src/report.js";
+
+const fixture = (name: string): Event[] =>
+  readFileSync(join(import.meta.dirname, "fixtures", name), "utf8")
+    .split("\n")
+    .filter((l) => l.trim() !== "")
+    .map((l) => JSON.parse(l) as Event);
+
+test("renders a finished run from the journal alone", () => {
+  const html = report(fixture("finished-run.jsonl"));
+
+  assert.match(html, /<!doctype html>/i);
+  assert.match(html, /demo/);
+  assert.match(html, /badge finished/);
+  assert.match(html, /build/);
+  assert.match(html, /ship/);
+  // Self-contained: no external requests of any kind.
+  assert.ok(!/<script/i.test(html), "no scripts");
+  assert.ok(!/https?:\/\//i.test(html), "no external references");
+});
+
+test("shows a paused run as waiting, with how to answer it", () => {
+  const html = report(fixture("paused-run.jsonl"));
+  assert.match(html, /badge paused/);
+  assert.match(html, /wf resume --pass/);
+  assert.match(html, /does this look right/);
+});
+
+test("shows a retry as a second attempt, not a duplicate step", () => {
+  const rows = rowsFrom(fixture("retry-run.jsonl"));
+  const tests = rows.filter((r) => r.step === "test");
+  assert.equal(tests.length, 2);
+  assert.equal(tests[0]?.status, "failed");
+  assert.equal(tests[0]?.detail, "exit 1 → back to build");
+  assert.equal(tests[1]?.attempt, 2);
+  assert.equal(tests[1]?.status, "ok");
+});
+
+test("summarizes without a workflow file", () => {
+  const s = summarize(fixture("finished-run.jsonl"));
+  assert.equal(s.workflow, "demo");
+  assert.equal(s.status, "finished");
+  assert.equal(s.runId, "2026-07-26-120000-demo");
+});
+
+test("escapes untrusted text from the journal", () => {
+  const events: Event[] = [
+    { ts: "2026-07-26T12:00:00Z", seq: 1, run: "r", type: "run.started", workflow: "x" },
+    { ts: "2026-07-26T12:00:01Z", seq: 2, run: "r", type: "gate.awaiting", step: "s", ask: "<img src=x onerror=alert(1)>" },
+  ];
+  const html = report(events);
+  assert.ok(!html.includes("<img src=x"), "raw HTML must not reach the page");
+  assert.match(html, /&lt;img src=x/);
+});

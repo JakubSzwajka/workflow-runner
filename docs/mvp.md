@@ -1,109 +1,130 @@
 # MVP
 
-The smallest thing that is **not just a shell script**.
+**Status: built.** ~700 lines of TypeScript, one dependency (`yaml`), 27 tests.
 
-Two features earn the whole tool, and both need the journal:
+The smallest thing that is **not just a shell script**. Two features earn the whole tool, and
+both need the journal:
 
 1. **the pause** — stop for a human, exit the process, resume later
 2. **the backward jump** — `on_fail` sends the thread back to an earlier step
 
-Everything else in [format.md](format.md) is postponed.
-
 ---
 
-## The format, at MVP
+## The format
 
 ```yaml
-name: minimal
+name: demo
 steps:
-  - id: build
-    run: npm run build
+  - id: setup
+    run: rm -rf .demo && mkdir -p .demo
 
-  - id: test
-    run: npm test
-    on_fail: build          # ← the backward jump
+  - id: prepare
+    run: echo "try" >> .demo/tries
+
+  - id: check
+    run: test "$(wc -l < .demo/tries)" -ge 2
+    on_fail: prepare          # ← the backward jump
 
   - id: review
-    ask: does this look right?
+    ask: does that look right?
+    on_fail: prepare
 
-  - id: commit
-    run: git commit -am "ship"
+  - id: done
+    run: echo "shipped"
 ```
 
-**Gates disappear as a concept.** A step either `run:`s a command or `ask:`s a human — and an
-`ask:` step *is* a human gate. Nothing is lost, because a gate was only ever "a step whose
-output is a decision." Four nouns collapse to one.
+**Gates disappeared as a concept.** A step either `run:`s a command or `ask:`s a human — and an
+`ask:` step *is* a human gate. Nothing was lost, because a gate was only ever "a step whose
+output is a decision." Four nouns collapsed to one.
 
 | Field | Meaning |
 |---|---|
 | `id` | how `on_fail` refers to it |
 | `run` | a command. Exit 0 continues |
-| `ask` | a question. The run pauses and exits |
+| `ask` | a question. The run pauses and the process exits |
 | `on_fail` | id of the step to jump back to |
 
-Steps are an ordered list, not a map — order is the path, and `paths:` is postponed.
+Steps are an ordered list, not a map — order is the path.
 
 ---
 
 ## Commands
 
-```
-wf run <file>              start a run
-wf resume [run]            continue after a pause
-wf resume --pass           answer the pending ask
-wf resume --fail "reason"  answer it the other way
-wf report [run]            write a self-contained HTML file
+```bash
+npm run wf -- validate examples/demo.yaml    # parse and check, no execution
+npm run wf -- run examples/demo.yaml         # start a run
+npm run wf -- status                         # where is it stuck
+npm run wf -- resume --pass                  # answer the pending question
+npm run wf -- resume --fail "wrong colour"   # answer it the other way
+npm run wf -- report                         # self-contained HTML
 ```
 
 `--pass` / `--fail` rather than an interactive prompt: scriptable, works headless, and keeps
-"a pause is not a prompt" true.
+"a pause is not a prompt" true. With no arguments, `resume`/`status`/`report` act on the most
+recent run.
 
 ---
 
 ## What it proves
 
-- **journal-as-truth** — nothing lives only in memory
-- **pause and resume across process death** — the thing Goose cannot do
-  ([prior-art.md](prior-art.md))
-- **the viewer reads only the journal** — `report` never touches the runner
-- **backward jumps** — the thing that makes it a workflow rather than `make`
+Run `examples/demo.yaml` and you watch all four, in one go:
+
+- **the backward jump** — `check` fails, `prepare` runs again as attempt 2
+- **the pause** — the process *exits* at `review`. Not a prompt, not a spinner
+- **resume across process death** — `wf resume` in a brand new process picks up mid-run
+- **the viewer reads only the journal** — `wf report` never imports the runner
+
+That last one is enforced by `tests/report.test.ts`, which renders HTML from a hand-written
+fixture with no runner in the process at all.
+
+---
 
 ## What it cuts
 
 `paths`, `produce`, `done_when`, `handoff`, `parallel`, loops with ceilings, retries, and the
 agent adapter. All additive.
 
-**Including the agent adapter.** MVP runs shell commands only. That is not a limitation to
-apologise for: if the mechanics work with `npm test` and `echo`, they work with `claude -p`,
-and every test runs in milliseconds without an API call.
+**Including the agent adapter.** MVP runs shell commands only. That isn't a limitation to
+apologise for: if the mechanics work with `test` and `echo`, they work with `claude -p`, and
+the whole suite runs in 250ms without an API call.
+
+Postponed fields produce a *named* error rather than "unknown field", so they don't creep back
+in one workflow at a time:
+
+```
+$ wf validate broken.yaml
+wf: invalid workflow:
+  step `build`: `retries` postponed — a failing step pauses the run
+  step `build`: `gate` gates collapsed into steps — use `ask:` on a step of its own
+```
 
 ---
 
-## Build order
+## The shape of the code
 
-1. **`wf validate`** — parse, resolve ids, reject an `on_fail` pointing at nothing. No
-   execution. Pure functions over a parsed file.
-2. **`wf run` + journal** — sequential shell steps, append events, exit on `ask:`.
-3. **`wf resume`** — replay the journal, skip finished steps, continue.
-4. **`wf report`** — HTML from a journal file, with the runner nowhere in the process.
-5. **Second adapter (`claude -p`)** — only now, when there is something to plug into.
+```
+src/schema.ts    parse + validate. Pure functions, no I/O
+src/journal.ts   append, read, and replay events → State
+src/shell.ts     the one adapter
+src/run.ts       the executor loop
+src/report.ts    events → HTML. Imports nothing from the runner
+src/cli.ts       argument parsing, five commands
+```
 
-Steps 1–3 are where the design either holds or doesn't.
-
----
-
-## The trap
-
-`wf report` must read **only** the journal. The temptation is to have `run` emit HTML directly,
-since it already holds the state — a day faster, and it quietly kills the property the whole
-design rests on.
-
-Worth an explicit test: generate a report from a journal file with no runner in the process.
+`replay()` is the only clever part, and it's ~50 lines: fold events forward, `step.finished`
+advances the cursor, `step.failed` with a `jump_to` rewinds it, a trailing `run.paused` sets
+`awaiting`. **`wf run` on a fresh journal and `wf resume` on a half-finished one enter the
+identical loop** — resuming isn't a feature, it's what happens when the journal isn't empty.
 
 ---
 
-## Deliberately not designed yet
+## What's next
 
-The adapter **abstraction**. MVP has one adapter (shell); the second is `claude -p`. An
-interface designed against one implementation is guesswork. Write the second one concretely,
-then extract whatever is actually shared.
+1. **`claude -p` as the second adapter.** Only now does `shell.ts` become `adapters/`, and only
+   now is there enough evidence to know what the interface should be.
+2. **Cache invalidation** — see [open-questions.md](open-questions.md). Editing a step
+   definition and resuming silently reuses the old result.
+3. **`handoff.md`** — inert until steps are agents.
+
+The adapter **abstraction** stays undesigned on purpose. One implementation is not enough
+evidence to draw a seam.

@@ -17,24 +17,32 @@ this points at.
 
 ## State of the repo
 
-Concept stage. Docs only, no code. TypeScript when there is any.
+MVP works. TypeScript, one runtime dependency (`yaml`), 27 tests.
 
-If you are about to write code, read [docs/mvp.md](docs/mvp.md) first — the scope is
-deliberately smaller than [docs/format.md](docs/format.md), and the build order matters.
-MVP is shell-only: no agent adapter, no API calls, tests in milliseconds.
+```bash
+npm install
+npm test          # node:test, ~250ms, no network
+npm run typecheck
+npm run wf -- run examples/demo.yaml
+```
+
+Shell steps only. The agent adapter is the next piece of work — see the end of
+[docs/mvp.md](docs/mvp.md).
 
 ## Layout
 
 ```
-README.md              what it is, what's different, build order
+README.md              what it is, what's different, how to run it
 VISION.md              why it exists, the one claim, principles, non-goals
 AGENTS.md              this file
-docs/mvp.md            what to build first — start here
+docs/mvp.md            what was built and what it deliberately cuts — start here
 docs/journal.md        run.jsonl event contract, run directory layout, resume semantics
-docs/format.md         the fuller YAML format, field by field
 docs/prior-art.md      Goose, LangGraph, Temporal — what was checked and what gap is left
 docs/open-questions.md what is settled (with links) and what is deliberately not
-examples/              workflow definitions; the format's real spec until docs/format.md catches up
+docs/format.md         the older, fuller format — superseded by mvp.md, see the note there
+src/                   schema, journal, shell, run, report, cli
+tests/                 node:test; fixtures/ holds hand-written journals
+examples/demo.yaml     the one that actually runs
 ```
 
 Planned code layout (`schema/`, `runner/`, `journal/`, `adapters/`, `viewer/`, `cli/`) is in
@@ -42,10 +50,18 @@ README. Do not create those directories until there is something real to put in 
 
 ## Conventions
 
-- **Examples are the spec.** If a format change is not reflected in `examples/`, it did not
-  happen. Update them in the same change.
-- **The format stays small.** Four nouns: steps, gates, paths, handoff. A new top-level key
-  needs a reason in `docs/open-questions.md` first.
+- **`report.ts` must never import from the runner.** It takes events and returns a string.
+  `tests/report.test.ts` enforces this against a hand-written fixture; if that test starts
+  needing the runner, the design has broken — fix the design, not the test.
+- **The format stays small.** Four fields: `id`, `run`, `ask`, `on_fail`. A new one needs a
+  workflow that genuinely cannot be written without it, and an entry in
+  `docs/open-questions.md`. Postponed fields belong in `POSTPONED` in `src/schema.ts` so they
+  produce a named error rather than a confusing one.
+- **Nothing is stored that can be derived.** State comes from `replay()` over events, never
+  from a snapshot file. A second source of truth is the failure mode this design exists to
+  avoid.
+- **Examples are part of the spec.** If a format change isn't reflected in
+  `examples/demo.yaml`, it didn't happen.
 - **Prose over schema in docs.** These files are read by humans deciding things, not by a
   validator.
 - **No repo-specific detail.** This tool describes workflows in general. Anything that only

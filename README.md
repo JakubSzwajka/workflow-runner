@@ -2,8 +2,14 @@
 
 Define a thread of work as YAML. Run it. Watch it.
 
-Status: **concept**. No code yet — the docs are ahead of the implementation on purpose.
-TypeScript when it exists. Start at [docs/mvp.md](docs/mvp.md).
+Status: **MVP works.** Shell steps only — the agent adapter is next.
+
+```bash
+npm install
+npm run wf -- run examples/demo.yaml     # runs, jumps back on failure, then parks
+npm run wf -- resume --pass              # a brand new process picks it up
+npm run wf -- report                     # self-contained HTML from the journal
+```
 
 ---
 
@@ -37,70 +43,70 @@ Full contract in [docs/journal.md](docs/journal.md).
 
 ## The format
 
-Four nouns. That's the whole language.
-
-- **steps** — do something, produce something
-- **gates** — the only things that can stop the thread
-- **paths** — named subsets of steps
-- **handoff** — how a run survives losing its context
+One noun. A step either **runs a command** or **asks a human**, and `on_fail` lets it jump back.
 
 ```yaml
-name: my-workflow
+name: demo
 
 steps:
-  explore:
-    do: understand the current state
-    produce: notes
-    done_when: you can state the problem with file references
+  - id: prepare
+    run: echo "try" >> .demo/tries
 
-  plan:
-    do: write the spec and the breakdown
-    produce: [spec, tasks]
-    gate: critique
+  - id: check
+    run: test "$(wc -l < .demo/tries)" -ge 2
+    on_fail: prepare          # ← the backward jump
 
-  build:
-    do: implement one task at a time
-    produce: [code, tests]
+  - id: review
+    ask: does that look right?
+    on_fail: prepare
 
-  check:
-    do: prove it works for real
-    produce: evidence
-    gate: tests_pass
-
-gates:
-  critique:
-    ask: another pass to find what's wrong with the plan   # no command → pauses for a human
-    on_fail: back to plan
-
-  tests_pass:
-    run: npm test                                          # exit 0 passes
-    on_fail: back to build
-
-paths:
-  default: [explore, plan, build, check]
-  quick:   [explore, build, check]
+  - id: done
+    run: echo "shipped"
 ```
 
-That's the whole v0 format — four keys, seven fields. Fields get added when a workflow
-actually needs one, not in anticipation; the waiting list is in
-[docs/open-questions.md](docs/open-questions.md), and all of it is additive.
+Gates started as a separate concept and collapsed into steps once there was a runner to test
+the idea against — an `ask:` step *is* a human gate. Four fields: `id`, `run`, `ask`,
+`on_fail`.
 
-Full examples in [`examples/`](examples/), field reference in [`docs/format.md`](docs/format.md).
+Fields get added when a workflow actually needs one, not in anticipation. The waiting list is
+in [docs/open-questions.md](docs/open-questions.md), and all of it is additive — asking for a
+postponed field tells you so by name:
+
+```
+$ wf validate broken.yaml
+wf: invalid workflow:
+  step `build`: `retries` postponed — a failing step pauses the run
+```
 
 ---
 
-## Planned layout
+## Layout
 
-Nothing here yet. This is the shape being built toward.
+| File | Job |
+|---|---|
+| `src/schema.ts` | parse + validate. Pure functions, no I/O |
+| `src/journal.ts` | append, read, and replay events → state |
+| `src/shell.ts` | the one adapter |
+| `src/run.ts` | the executor loop |
+| `src/report.ts` | events → HTML. **Imports nothing from the runner** |
+| `src/cli.ts` | argument parsing, five commands |
 
-| Piece | Job | Why it's separate |
-|---|---|---|
-| `schema/` | parse + validate YAML, resolve `paths` into a step graph | pure functions, no I/O, trivially testable |
-| `runner/` | walk the graph, spawn an agent per step, enforce gates | the only thing with side effects |
-| `journal/` | append `run.jsonl` — step started/finished, artifacts, gates | single source of truth for run state |
-| `adapters/` | how to actually invoke a step (`claude -p`, `codex`, plain shell) | keeps the runner agent-agnostic |
-| `viewer/` | tail the journal, draw it | swappable: TUI first, web later |
-| `cli/` | `run`, `resume`, `status`, `watch` | thin — just wires the above |
+`replay()` is the only clever part. `wf run` on a fresh journal and `wf resume` on a
+half-finished one enter the identical loop — resuming isn't a feature, it's what happens when
+the journal isn't empty.
+
+## Commands
+
+```bash
+npm run wf -- validate <file.yaml>       parse and check, no execution
+npm run wf -- run <file.yaml>            start a run
+npm run wf -- status                     where is it stuck
+npm run wf -- resume --pass              answer the pending question
+npm run wf -- resume --fail "reason"     answer it the other way
+npm run wf -- report [--out file.html]   self-contained HTML
+```
+
+`resume`, `status` and `report` act on the most recent run when given no argument.
 
 ---
 
@@ -119,31 +125,24 @@ Which makes it agent-agnostic almost for free (`claude -p`, `codex exec`, `npm t
 shape, ~20 lines per adapter), and means the context wall rarely gets reached at all, since
 every step starts fresh. See [docs/prior-art.md](docs/prior-art.md) for what else was checked.
 
-## Build order
+## What's next
 
-Deliberately slow, and shell-only until the mechanics hold. Details in
-[docs/mvp.md](docs/mvp.md).
-
-1. **`wf validate`** — parse, resolve step ids, reject broken jumps. No execution.
-2. **`wf run` + journal** — sequential shell steps, append events, exit on a human gate.
-3. **`wf resume`** — replay the journal, skip finished steps, continue.
-4. **`wf report`** — HTML from a journal file, runner nowhere in the process.
-5. **Second adapter (`claude -p`)** — only now, when there's something to plug into.
-
-Steps 1–3 are where the design either holds or doesn't, and they cost almost nothing to throw
-away. Everything through step 4 runs `npm test` and `echo` — no API calls, millisecond tests.
+1. **`claude -p` as the second adapter.** Only then is there enough evidence to know what an
+   adapter interface should look like — designing one against a single implementation is
+   guesswork, so `shell.ts` stays deliberately un-abstracted.
+2. **Cache invalidation.** Edit a step's definition, resume, and the old result is silently
+   reused. See [docs/open-questions.md](docs/open-questions.md).
 
 ---
 
-## Three things to get right early
+## Three things it gets right
 
-1. **Gates are pauses, not prompts.** A blocking gate writes `awaiting: <gate>` to the journal
-   and the process exits cleanly. `resume` picks it up. Otherwise a run dies every time you
-   close the laptop.
-2. **Every step gets a directory** — `runs/<id>/<step>/` with its output, artifacts, and the
-   prompt it was given. Runs stay inspectable without the viewer.
-3. **Resume replays the journal, it does not re-run.** Completed steps return cached output.
-   This is what makes iterating on a workflow bearable: edit step 4, rerun, steps 1–3 are free.
+1. **A pause is not a prompt.** An `ask:` step writes `awaiting` to the journal and the process
+   *exits*. `wf resume` picks it up hours later. A run doesn't die when you close the laptop.
+2. **Every attempt gets a directory** — `runs/<id>/steps/<step>/<n>/` with the command and its
+   output. Nothing is overwritten, so a failed attempt stays readable as evidence.
+3. **Resume replays the journal.** Finished steps aren't re-run; execution restarts at the
+   first step the journal doesn't show finishing.
 
 ---
 
