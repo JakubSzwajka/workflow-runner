@@ -172,8 +172,10 @@ wf resume --pass              # answer the pending question, continue
 wf resume --fail "reason"     # answer it the other way → follows on_fail
 wf resume                     # after an error: retries the failed step
 wf resume --from <step>       # redo a finished step, and everything after it
-wf report                     # self-contained HTML
-wf serve                      # browse every run in this directory
+wf resume --ignore-changes    # …or keep the old result and carry on
+wf report [--out file.html]   # self-contained HTML
+wf serve [--port 7777]        # browse every run in this directory
+wf serve --stop               # stop the one serving here
 ```
 
 `status`, `resume` and `report` act on the most recent run **in the current directory**. You
@@ -299,13 +301,41 @@ jq -r 'select(.type=="gate.answered") | "\(.step)\t\(.result)\t\(.reason // "")"
 
 # how long did it sit waiting for a human?
 jq -r 'select(.type=="run.paused" or .type=="gate.answered") | "\(.ts) \(.type)"' .wf/runs/*/run.jsonl
+
+# what was each run for?
+jq -r 'select(.type=="run.started") | "\(.run)\t\(.intent // "—")"' .wf/runs/*/run.jsonl
+
+# which loops ran out of attempts?
+jq -r 'select(.type=="loop.ceiling") | "\(.step)\t\(.attempts)/\(.max)"' .wf/runs/*/run.jsonl
 ```
 
-Each attempt keeps its own directory — `.wf/runs/<id>/steps/<step>/<n>/` with `command.txt` and
-`output.txt`. Nothing is overwritten, so a failed attempt stays readable next to the one that
-worked.
+Each attempt keeps its own directory — `.wf/runs/<id>/steps/<step>/<n>/` with `command.txt`,
+`output.txt` and, for `agent:` steps, `prompt.txt` — exactly what the model was sent. Nothing is
+overwritten, so a failed attempt stays readable next to the one that worked.
 
 `wf report` renders all of it as a single self-contained HTML file.
+
+## Showing a run to a human
+
+`wf serve` is the better answer whenever someone has to *read* a run rather than glance at it —
+which is most of the time, because a parked run is waiting on someone to read `plan.md` and
+decide.
+
+```bash
+wf serve                 # http://127.0.0.1:7777, every run in this directory
+wf serve --port 7778     # a second one, or when 7777 is taken
+wf serve --stop          # stop the one serving here
+```
+
+- **It is read-only, deliberately.** No pass/fail buttons — the page shows the
+  `wf resume --pass` to paste. Suggesting a button is suggesting an architecture change.
+- **Artifacts open in a drawer**, markdown rendered, next to the timeline that produced them.
+  This is what to point someone at when a run parks, rather than a path to `cat`.
+- **It cleans up after itself**: one server per directory, and it exits after 30 minutes with
+  nobody watching (`--idle 0` to disable). Starting one and forgetting is the expected usage.
+
+Prefer it over `wf report` when the run is live or parked; `wf report` is for the artifact you
+send someone or keep — one file, no server, works in ten years.
 
 ## Writing one for a user
 
